@@ -1,0 +1,8 @@
+{
+  "name": "seed-fake-days",
+  "private": true,
+  "description": "Writes made-up day summaries into a user's Brain Bean cloud backup for testing.",
+  "dependencies": {
+    "firebase-admin": "^13.0.0"
+  }
+}
