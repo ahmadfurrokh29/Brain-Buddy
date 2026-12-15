@@ -74,8 +74,6 @@ class NativeBridge {
 
   Future<String> exportCsv() async => (await _method.invokeMethod<String>('exportCsv'))!;
 
-  Future<String> exportBackup() async => (await _method.invokeMethod<String>('exportBackup'))!;
-  Future<void> importBackup(String json) => _method.invokeMethod('importBackup', {'json': json});
   Future<void> deleteAllData() => _method.invokeMethod('deleteAllData');
 
   Future<void> openAccessibilitySettings() => _method.invokeMethod('openAccessibilitySettings');

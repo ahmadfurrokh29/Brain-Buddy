@@ -290,67 +290,6 @@ class Db private constructor(context: Context) :
         return out.toString()
     }
 
-    fun exportJson(config: Map<String, Any>): String {
-        val root = JSONObject()
-        root.put("format", "brain_buddy_backup")
-        root.put("version", 1)
-        root.put("createdAt", System.currentTimeMillis())
-        root.put("config", JSONObject(config))
-        for (table in TABLES) {
-            val rows = JSONArray()
-            readableDatabase.rawQuery("SELECT * FROM $table", null).use { c ->
-                while (c.moveToNext()) {
-                    val row = JSONObject()
-                    for (i in 0 until c.columnCount) {
-                        if (c.getColumnName(i) == "id") continue
-                        when (c.getType(i)) {
-                            android.database.Cursor.FIELD_TYPE_INTEGER -> row.put(c.getColumnName(i), c.getLong(i))
-                            else -> row.put(c.getColumnName(i), c.getString(i))
-                        }
-                    }
-                    rows.put(row)
-                }
-            }
-            root.put(table, rows)
-        }
-        return root.toString()
-    }
-
-    /** Replaces all data with a backup. Returns the backup's config so it can be restored too. */
-    fun importJson(json: String): Map<String, Any?> {
-        val root = JSONObject(json)
-        require(root.optString("format") == "brain_buddy_backup") { "Not a Brain Bean backup file" }
-        val w = writableDatabase
-        w.beginTransaction()
-        try {
-            for (table in TABLES) {
-                w.delete(table, null, null)
-                val rows = root.optJSONArray(table) ?: continue
-                for (i in 0 until rows.length()) {
-                    val row = rows.getJSONObject(i)
-                    val cv = ContentValues()
-                    for (key in row.keys()) {
-                        when (val v = row.get(key)) {
-                            is Number -> cv.put(key, v.toLong())
-                            else -> cv.put(key, v.toString())
-                        }
-                    }
-                    w.insert(table, null, cv)
-                }
-            }
-            w.setTransactionSuccessful()
-        } finally {
-            w.endTransaction()
-        }
-        val cfg = root.optJSONObject("config") ?: return emptyMap()
-        val out = HashMap<String, Any?>()
-        for (key in cfg.keys()) {
-            val v = cfg.get(key)
-            out[key] = if (v is JSONArray) (0 until v.length()).map { v.getString(it) } else v
-        }
-        return out
-    }
-
     fun clearAll() {
         val w = writableDatabase
         for (table in TABLES) w.delete(table, null, null)

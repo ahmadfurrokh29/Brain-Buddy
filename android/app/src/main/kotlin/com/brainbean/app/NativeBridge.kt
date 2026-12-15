@@ -137,14 +137,7 @@ class NativeBridge(private val activity: Activity, messenger: BinaryMessenger) {
             CountBus.emit()
             config.toMap()
         }
-        "exportBackup" -> db.exportJson(config.toMap())
         "exportCsv" -> db.exportCsv()
-        "importBackup" -> {
-            val restoredConfig = db.importJson(call.argument<String>("json")!!)
-            config.apply(restoredConfig)
-            afterDataChange()
-            true
-        }
         "deleteAllData" -> {
             db.clearAll()
             config.clear()

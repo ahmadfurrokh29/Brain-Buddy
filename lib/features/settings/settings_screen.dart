@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -143,21 +142,11 @@ class _SettingsBody extends ConsumerWidget {
             subtitle: Text('Android saves your data to your own Google Drive and brings it back on a new phone with the same Google account.'),
           ),
           ListTile(
-            leading: const Icon(Icons.upload_file_rounded),
-            title: const Text('Back up to file'),
-            onTap: () => _backup(context, ref),
-          ),
-          ListTile(
             leading: const Icon(Icons.table_view_rounded),
             title: const Text('Export to spreadsheet (CSV)'),
             subtitle: const Text('Every counted reel: day, time, app'),
             trailing: const ProTag(),
             onTap: () => _exportCsv(context, ref),
-          ),
-          ListTile(
-            leading: const Icon(Icons.download_rounded),
-            title: const Text('Restore from file'),
-            onTap: () => _restore(context, ref),
           ),
           ListTile(
             leading: const Icon(Icons.delete_outline_rounded, color: BB.coral),
@@ -212,18 +201,6 @@ class _SettingsBody extends ConsumerWidget {
     await ref.read(configProvider.notifier).set({'tracked': pkgs});
   }
 
-  Future<void> _backup(BuildContext context, WidgetRef ref) async {
-    try {
-      final json = await ref.read(bridgeProvider).exportBackup();
-      final dir = await getTemporaryDirectory();
-      final file = File('${dir.path}/brain_buddy_backup_${DateFormat('yyyy-MM-dd').format(DateTime.now())}.json');
-      await file.writeAsString(json);
-      await SharePlus.instance.share(ShareParams(files: [XFile(file.path)], title: 'Brain Bean backup'));
-    } catch (e) {
-      if (context.mounted) showSnack(context, 'Backup failed: $e');
-    }
-  }
-
   Future<void> _exportCsv(BuildContext context, WidgetRef ref) async {
     try {
       final csv = await ref.read(bridgeProvider).exportCsv();
@@ -233,20 +210,6 @@ class _SettingsBody extends ConsumerWidget {
       await SharePlus.instance.share(ShareParams(files: [XFile(file.path, mimeType: 'text/csv')], title: 'Brain Bean reels'));
     } catch (e) {
       if (context.mounted) showSnack(context, 'Export failed: $e');
-    }
-  }
-
-  Future<void> _restore(BuildContext context, WidgetRef ref) async {
-    final ok = await _confirm(context, 'Restore from file?', 'This replaces all data on this phone with the backup.', 'Restore');
-    if (!ok) return;
-    try {
-      final picked = await FilePicker.pickFile();
-      if (picked?.path == null) return;
-      await ref.read(bridgeProvider).importBackup(await File(picked!.path!).readAsString());
-      refreshAll(ref);
-      if (context.mounted) showSnack(context, 'Backup restored ✅');
-    } catch (e) {
-      if (context.mounted) showSnack(context, 'That file could not be restored. Is it a Brain Bean backup?');
     }
   }
 
