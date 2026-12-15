@@ -26,7 +26,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
 
   void _next() {
     if (_page == 2) {
-      context.go('/setup/apps');
+      context.go('/setup/sign-in');
     } else {
       _controller.nextPage(duration: const Duration(milliseconds: 350), curve: Curves.easeOutCubic);
     }
@@ -39,7 +39,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
         child: Column(children: [
           Align(
             alignment: Alignment.centerRight,
-            child: TextButton(onPressed: () => context.go('/setup/apps'), child: const Text('Skip')),
+            child: TextButton(onPressed: () => context.go('/setup/sign-in'), child: const Text('Skip')),
           ),
           Expanded(
             child: PageView(
@@ -154,10 +154,10 @@ class _SlidePrivate extends StatelessWidget {
     return _Slide(
       art: Column(children: [
         row(Icons.phone_android_rounded, 'Stays on your phone', 'Your scroll data is never uploaded.'),
-        row(Icons.person_off_rounded, 'No login, no survey', 'Open the app and start right away.'),
+        row(Icons.person_off_rounded, 'No survey, login optional', 'Start right away. Sign in only if you want backup.'),
         row(Icons.favorite_rounded, 'Free core features', 'Counting and daily limits are free forever.'),
       ]),
-      title: 'Free, private, no login',
+      title: 'Free and private',
       body: 'Your habits belong to you alone.',
     );
   }

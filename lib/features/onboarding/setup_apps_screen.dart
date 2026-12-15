@@ -9,7 +9,9 @@ import '../../widgets/common.dart';
 
 /// Setup step 1 of 2: which apps to track and the daily reel budget.
 class SetupAppsScreen extends ConsumerStatefulWidget {
-  const SetupAppsScreen({super.key});
+  /// True right after a cloud backup was restored: start from the backed-up apps and budget.
+  final bool restored;
+  const SetupAppsScreen({super.key, this.restored = false});
 
   @override
   ConsumerState<SetupAppsScreen> createState() => _SetupAppsScreenState();
@@ -23,16 +25,27 @@ class _SetupAppsScreenState extends ConsumerState<SetupAppsScreen> {
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     final targets = ref.watch(targetsProvider);
+    // After a restore the settings are reloading; wait for them so the backed-up apps and budget show.
+    final config = widget.restored ? ref.watch(configProvider) : null;
     return Scaffold(
       appBar: AppBar(
-        leading: BackButton(onPressed: () => context.go('/welcome')),
+        leading: BackButton(onPressed: () => context.go('/setup/sign-in')),
         title: const Text('Step 1 of 2'),
       ),
       body: targets.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(child: Text('Could not read your apps: $e')),
         data: (apps) {
-          _selected ??= apps.where((a) => a.installed).map((a) => a.name).toSet();
+          if (config != null && config.isLoading) return const Center(child: CircularProgressIndicator());
+          if (_selected == null) {
+            final restored = config?.value;
+            if (restored != null && restored.tracked.isNotEmpty) {
+              _selected = apps.where((a) => a.pkgs.any(restored.tracked.contains)).map((a) => a.name).toSet();
+              _budget = restored.budget.clamp(10, 500).toDouble();
+            } else {
+              _selected = apps.where((a) => a.installed).map((a) => a.name).toSet();
+            }
+          }
           return ListView(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
             children: [

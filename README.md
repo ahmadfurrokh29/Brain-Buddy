@@ -79,8 +79,8 @@ A friendly brain mascot sits on top of the reel apps, **eats each reel you watch
 - Invite codes, owner controls, automatic clean-up of inactive members.
 
 ### Accounts & data
-- Sign in with **Google** or as a **guest**; upgrade a guest account to Google anytime.
-- **Cloud backup & restore** that merges correctly across phones without double counting.
+- **Optional Google sign-in** during setup (or later in Settings); the app works fully without an account.
+- **Automatic cloud backup** while signed in, restored on sign-in and merged across phones without double counting.
 - Export to **CSV** or a backup file; one-tap **online account deletion**.
 - **Reliability Doctor:** checks the counter keeps running and gives phone-specific fixes (Samsung, Xiaomi, Oppo, Vivo, Huawei…).
 
@@ -137,7 +137,7 @@ Cloud backup uploads per-day summaries; restore only fills days the phone has no
 | **App (UI)** | Flutter 3.44, Dart 3.12, Riverpod 3 (state), go_router 17 (navigation), fl_chart (charts), flutter_animate, Google Fonts, Material 3 |
 | **Android native** | Kotlin, `AccessibilityService`, accessibility overlay windows, BroadcastReceivers, step-counter sensor, AppWidget, platform channels |
 | **Storage** | SQLite (on-device), SharedPreferences |
-| **Cloud** | Firebase Authentication (Google Sign-In, anonymous), Cloud Firestore, Firestore Security Rules, Firebase Cloud Messaging, Firebase Crashlytics |
+| **Cloud** | Firebase Authentication (Google Sign-In), Cloud Firestore, Firestore Security Rules, Firebase Cloud Messaging, Firebase Crashlytics |
 | **Serverless** | Cloudflare Workers (JavaScript), cron triggers, JWT/JWK verification, Google service-account OAuth, Firestore REST API |
 | **Build & tooling** | Gradle (Kotlin DSL), R8/ProGuard, Firebase CLI, Wrangler, ADB, Git & GitHub |
 | **Testing** | Flutter unit/widget tests, scripted on-device tests over ADB (automated swipes + log analysis) |
@@ -180,7 +180,7 @@ On the phone, Brain Bean's setup walks you through switching on **Settings → A
 <details>
 <summary><b>Using your own Firebase project and Worker</b></summary>
 
-1. Create a Firebase project with **Authentication** (Google + Anonymous), **Cloud Firestore** and **Cloud Messaging** enabled.
+1. Create a Firebase project with **Authentication** (Google), **Cloud Firestore** and **Cloud Messaging** enabled.
 2. Register an Android app with package `com.brainbean.app`, add your signing key's SHA-1/SHA-256, and replace `android/app/google-services.json` and `lib/firebase_options.dart` (e.g. with `flutterfire configure`).
 3. Deploy the security rules: `firebase deploy --only firestore:rules`.
 4. Deploy the Worker from `worker/`: set the secret with `npx wrangler secret put FIREBASE_SERVICE_ACCOUNT` (a service-account key — never commit it), then `npx wrangler deploy`. Put the Worker URL in `lib/core/nudges.dart`.
@@ -199,7 +199,7 @@ flutter test
 ## Privacy
 
 - Brain Bean only looks at the apps you choose, and only to count reels. It never reads messages, passwords or anything you type, and never stores screenshots or reel content.
-- Your reel history stays on your phone. It's shared only if **you** use Squads (your nickname and reel *counts*) or turn on Cloud backup (daily totals, in your own Google account).
+- Your reel history stays on your phone. It's shared only if **you** sign in: Squads see your nickname and reel *counts*, and Cloud backup keeps daily totals in your own Google account.
 - You can delete your online account and everything in it at any time, from inside the app.
 
 ---

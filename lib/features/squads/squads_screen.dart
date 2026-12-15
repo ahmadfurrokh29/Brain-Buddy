@@ -3,11 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/models.dart';
-import '../../core/providers.dart';
 import '../../core/squads.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/brain_buddy.dart';
 import '../../widgets/common.dart';
+import '../onboarding/sign_in_screen.dart' show signInWithGoogleFlow;
 
 /// Squads tab: sign in, set a nickname, then create or join squads.
 class SquadsScreen extends ConsumerWidget {
@@ -45,22 +45,15 @@ class _SignIn extends ConsumerStatefulWidget {
 class _SignInState extends ConsumerState<_SignIn> {
   bool _busy = false;
 
-  Future<void> _run(Future<void> Function() action) async {
+  Future<void> _signIn() async {
     setState(() => _busy = true);
-    try {
-      await action();
-    } catch (e) {
-      debugPrint('BrainBuddy sign-in failed: $e');
-      if (mounted) showSnack(context, signInErrorMessage(e));
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
+    await signInWithGoogleFlow(context, ref);
+    if (mounted) setState(() => _busy = false);
   }
 
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
-    final repo = ref.read(squadsRepoProvider);
     return ListView(padding: const EdgeInsets.fromLTRB(24, 8, 24, 24), children: [
       const Center(child: BrainBuddy(mood: Mood.fresh, size: 150)),
       const SizedBox(height: 12),
@@ -70,20 +63,11 @@ class _SignInState extends ConsumerState<_SignIn> {
           style: t.bodyLarge?.copyWith(color: context.muted), textAlign: TextAlign.center),
       const SizedBox(height: 24),
       FilledButton.icon(
-        onPressed: _busy
-            ? null
-            : () => _run(() async {
-                  await repo.signInWithGoogle();
-                  if (!mounted) return;
-                  await offerCloudRestore(this.context, ref);
-                }),
-        icon: const Icon(Icons.account_circle_rounded),
+        onPressed: _busy ? null : _signIn,
+        icon: _busy
+            ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+            : const Icon(Icons.account_circle_rounded),
         label: const Text('Continue with Google'),
-      ),
-      const SizedBox(height: 10),
-      OutlinedButton(
-        onPressed: _busy ? null : () => _run(repo.signInAsGuest),
-        child: const Text('Continue as guest'),
       ),
       const SizedBox(height: 20),
       BBCard(
@@ -93,37 +77,14 @@ class _SignInState extends ConsumerState<_SignIn> {
           Expanded(
             child: Text(
               'Only your nickname, avatar and reel counts are shared with your squads. Never which reels, apps or times. '
-              'Guest accounts can\'t be moved to a new phone; Google accounts can.',
+              'Signing in also backs up your history to your Google account.',
               style: TextStyle(color: context.muted),
             ),
           ),
         ]),
       ),
-      if (_busy) const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator())),
     ]);
   }
-}
-
-/// On a new phone, right after Google sign-in: bring back history and settings from the cloud backup.
-Future<void> offerCloudRestore(BuildContext context, WidgetRef ref) async {
-  final repo = ref.read(squadsRepoProvider);
-  if (!await repo.shouldOfferRestore() || !context.mounted) return;
-  final ok = await showDialog<bool>(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: const Text('Restore your history?'),
-      content: const Text('Your Google account has a Brain Bean backup: your daily reel history and settings. '
-          'Bring it to this phone?'),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Not now')),
-        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Restore')),
-      ],
-    ),
-  );
-  if (ok != true) return;
-  final days = await repo.restoreFromCloud();
-  refreshAll(ref);
-  if (context.mounted) showSnack(context, 'Restored $days days of history ✅');
 }
 
 /// Nickname + avatar. Shown after the first sign-in, and from Settings to edit.
@@ -137,7 +98,8 @@ class ProfileForm extends ConsumerStatefulWidget {
 }
 
 class _ProfileFormState extends ConsumerState<ProfileForm> {
-  late final _name = TextEditingController(text: widget.initial?.name ?? '');
+  // First time: suggest the Google first name. It can be changed; no real name is needed.
+  late final _name = TextEditingController(text: widget.initial?.name ?? ref.read(squadsRepoProvider).suggestedNickname());
   late String _avatar = widget.initial?.avatar ?? kAvatars.first;
   bool _busy = false;
 
@@ -187,19 +149,19 @@ class _ProfileFormState extends ConsumerState<ProfileForm> {
       ]),
       const SizedBox(height: 20),
       FilledButton(onPressed: valid && !_busy ? _save : null, child: const Text('Save')),
-      // Changed your mind about how to sign in? Go back before anything is saved.
+      // Signed in with the wrong Google account? Go back before anything is saved.
       if (widget.initial == null)
         TextButton(
-          onPressed: _busy ? null : _useDifferentSignIn,
-          child: const Text('Use a different sign-in'),
+          onPressed: _busy ? null : _useDifferentAccount,
+          child: const Text('Use a different Google account'),
         ),
     ]);
   }
 
-  Future<void> _useDifferentSignIn() async {
+  Future<void> _useDifferentAccount() async {
     setState(() => _busy = true);
     try {
-      await ref.read(squadsRepoProvider).cancelSignIn();
+      await ref.read(squadsRepoProvider).signOut();
     } catch (e) {
       if (mounted) showSnack(context, 'Could not go back: $e');
     } finally {

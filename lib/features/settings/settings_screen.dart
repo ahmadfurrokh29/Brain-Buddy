@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -135,6 +136,7 @@ class _SettingsBody extends ConsumerWidget {
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () => _showPrivacy(context),
           ),
+          const _CrashReportsTile(),
           const ListTile(
             leading: Icon(Icons.cloud_done_outlined),
             title: Text('Auto backup'),
@@ -293,8 +295,8 @@ class _SettingsBody extends ConsumerWidget {
             const SizedBox(height: 8),
             const Text('• Squads: your nickname, avatar and reel counts (this week and today) are shown to your squad. '
                 'Never which reels, apps or times.'),
-            const Text('• Cloud backup (off unless you turn it on): your daily totals and settings, saved to your '
-                'Google account.'),
+            const Text('• Cloud backup (only if you sign in with Google): your daily totals and settings, saved to '
+                'your Google account. Never individual reels.'),
             const Text('• Nudges: a push address, so squad friends can send you a nudge.'),
             const Text('• Crash reports (you can turn them off): technical details when the app crashes.'),
             const SizedBox(height: 16),
@@ -304,11 +306,37 @@ class _SettingsBody extends ConsumerWidget {
             const Text('• Screenshots or the content of reels'),
             const Text('• Anything from apps you did not pick'),
             const SizedBox(height: 16),
-            Text('You can delete your online account and everything in it anytime: Settings → Delete online account.',
+            Text('You can delete your online account and everything in it anytime: Settings → Delete account.',
                 style: TextStyle(color: context.muted)),
           ]),
         ),
       ),
+    );
+  }
+}
+
+/// Anonymous crash reports (Firebase Crashlytics), on by default during the beta.
+class _CrashReportsTile extends ConsumerStatefulWidget {
+  const _CrashReportsTile();
+
+  @override
+  ConsumerState<_CrashReportsTile> createState() => _CrashReportsTileState();
+}
+
+class _CrashReportsTileState extends ConsumerState<_CrashReportsTile> {
+  @override
+  Widget build(BuildContext context) {
+    final prefs = ref.watch(prefsProvider);
+    return SwitchListTile(
+      secondary: const Icon(Icons.bug_report_outlined),
+      value: prefs.getBool(kCrashReportsKey) ?? true,
+      title: const Text('Send crash reports'),
+      subtitle: const Text('Anonymous reports help fix bugs. Never includes your reels.'),
+      onChanged: (v) async {
+        await prefs.setBool(kCrashReportsKey, v);
+        await FirebaseCrashlytics.instance.setCrashlyticsCollectionEnabled(v);
+        setState(() {});
+      },
     );
   }
 }

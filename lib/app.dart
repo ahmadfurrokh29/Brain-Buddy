@@ -14,6 +14,7 @@ import 'features/insights/insights_screen.dart';
 import 'features/limits/limits_screen.dart';
 import 'features/onboarding/permissions_screen.dart';
 import 'features/onboarding/setup_apps_screen.dart';
+import 'features/onboarding/sign_in_screen.dart';
 import 'features/onboarding/splash_screen.dart';
 import 'features/onboarding/welcome_screen.dart';
 import 'features/pro/paywall_screen.dart';
@@ -28,7 +29,11 @@ final _router = GoRouter(
   routes: [
     GoRoute(path: '/splash', builder: (_, _) => const SplashScreen()),
     GoRoute(path: '/welcome', builder: (_, _) => const WelcomeScreen()),
-    GoRoute(path: '/setup/apps', builder: (_, _) => const SetupAppsScreen()),
+    GoRoute(path: '/setup/sign-in', builder: (_, _) => const SignInScreen()),
+    GoRoute(
+      path: '/setup/apps',
+      builder: (_, state) => SetupAppsScreen(restored: state.uri.queryParameters['restored'] == '1'),
+    ),
     GoRoute(path: '/setup/permissions', builder: (_, _) => const PermissionsScreen()),
     GoRoute(path: '/doctor', builder: (_, _) => const DoctorScreen()),
     GoRoute(path: '/pro', builder: (_, _) => const PaywallScreen()),
@@ -68,6 +73,8 @@ class _BrainBuddyAppState extends ConsumerState<BrainBuddyApp> {
   }
 
   void _listenToFirebase() {
+    // Guest accounts no longer exist: remove one left over from an older version.
+    ref.read(squadsRepoProvider).removeGuestAccount().catchError((Object e) => debugPrint('BrainBuddy guest removal: $e'));
     // After signing in (on this or a new phone), tell the background counter which squads to sync.
     ref.listenManual(authUserProvider, (prev, next) {
       if (next.value != null && prev?.value?.uid != next.value!.uid) {

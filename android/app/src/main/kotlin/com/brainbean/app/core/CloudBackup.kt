@@ -9,8 +9,8 @@ import com.google.firebase.firestore.SetOptions
 
 /**
  * Backs up day summaries (counts, minutes, per-app numbers, busiest hours) and settings to the signed-in
- * Google account, so history comes back on a new phone. Individual reels are never uploaded.
- * Guest accounts are skipped: they can't be signed into on another phone.
+ * Google account, so history comes back on a new phone. Always on while signed in; individual reels are
+ * never uploaded. Old guest (anonymous) logins are skipped: the app removes them at start-up.
  */
 object CloudBackup {
     private const val MIN_GAP_MS = 30 * 60_000L
@@ -22,7 +22,6 @@ object CloudBackup {
         val now = System.currentTimeMillis()
         if (!force && now - lastRun < MIN_GAP_MS) return
         val config = Config(context)
-        if (!config.cloudBackup) return
         val user = try { FirebaseAuth.getInstance().currentUser } catch (_: Exception) { null } ?: return
         if (user.isAnonymous) return
         lastRun = now

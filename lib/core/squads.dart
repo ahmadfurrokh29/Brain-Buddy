@@ -122,12 +122,31 @@ class SquadsRepo {
 
   User? get user => auth.currentUser;
 
+  /// Google is the only way to sign in. Signing in is optional: the app works fully without it, and it
+  /// is needed only for Squads and cloud backup.
   Future<void> signInWithGoogle() async {
     final idToken = await _googleIdToken();
     await auth.signInWithCredential(GoogleAuthProvider.credential(idToken: idToken));
   }
 
-  Future<void> signInAsGuest() => auth.signInAnonymously();
+  /// First name from the Google account, to suggest as the nickname (max 24 characters, like the rules).
+  String suggestedNickname() {
+    final first = (user?.displayName ?? '').trim().split(RegExp(r'\s+')).first;
+    return first.length > 24 ? first.substring(0, 24) : first;
+  }
+
+  /// Guest accounts are gone. A tester still signed in as a guest from an older version has their guest
+  /// account deleted (it could never be signed into again), which also takes them out of their squads.
+  /// If that fails (e.g. offline) they are just signed out; the daily clean-up removes the stale member later.
+  Future<void> removeGuestAccount() async {
+    final u = user;
+    if (u == null || !u.isAnonymous) return;
+    try {
+      await deleteAccount();
+    } catch (e) {
+      await signOut();
+    }
+  }
 
   Future<String?> _googleIdToken() async {
     final google = GoogleSignIn.instance;
@@ -136,34 +155,6 @@ class SquadsRepo {
       _googleReady = true;
     }
     return (await google.authenticate()).authentication.idToken;
-  }
-
-  /// Turns a guest account into a Google account. Squads and nickname are kept, and the account
-  /// can then be used on another phone.
-  Future<void> upgradeGuestToGoogle() async {
-    final idToken = await _googleIdToken();
-    try {
-      await user!.linkWithCredential(GoogleAuthProvider.credential(idToken: idToken));
-      await user!.reload();
-    } on FirebaseAuthException catch (e) {
-      if (e.code == 'credential-already-in-use' || e.code == 'email-already-in-use') {
-        throw const SquadException(
-            'That Google account already has Brain Bean. Sign out of the guest account, then sign in with Google.');
-      }
-      rethrow;
-    }
-  }
-
-  /// Backs out of a sign-in that was just made (nickname not chosen yet). A fresh guest account
-  /// has nothing in it and could never be signed into again, so it is deleted rather than left behind.
-  Future<void> cancelSignIn() async {
-    final u = user;
-    if (u == null) return;
-    if (u.isAnonymous) {
-      await u.delete();
-    } else {
-      await signOut();
-    }
   }
 
   Future<Profile?> profile() async {
@@ -288,21 +279,24 @@ class SquadsRepo {
 
   // ---------------------------------------------------------------- cloud backup
 
-  /// After signing in with Google on a phone with (almost) no history, offer to restore from the cloud.
-  Future<bool> shouldOfferRestore() async {
-    final u = user;
-    if (u == null || u.isAnonymous) return false;
-    if (await bridge.localDays() >= 3) return false;
-    final days = await db.collection('users').doc(u.uid).collection('days').limit(1).get();
-    return days.docs.isNotEmpty;
+  /// Right after signing in: brings the account's cloud backup to this phone, then backs this phone up.
+  /// History only fills days this phone has no reels for, so it is always safe. Settings are restored only on a
+  /// fresh phone (under 3 days of its own history); an established phone keeps its own.
+  /// Returns how many days came back (0 when there was no backup).
+  Future<int> restoreAfterSignIn() async {
+    final fresh = await bridge.localDays() < 3;
+    final days = await restoreFromCloud(withSettings: fresh);
+    await bridge.backupNow();
+    return days;
   }
 
-  /// Brings back day summaries and settings from the Google account. Returns how many days.
-  Future<int> restoreFromCloud() async {
+  /// Brings back day summaries (and, if [withSettings], settings) from the Google account.
+  Future<int> restoreFromCloud({bool withSettings = true}) async {
     final userDoc = db.collection('users').doc(user!.uid);
     final days = await userDoc.collection('days').get();
     final summaries = days.docs.map((d) => Map<String, dynamic>.of(d.data())..remove('updatedAt')).toList();
-    final count = await bridge.importSummaries(jsonEncode(summaries));
+    final count = summaries.isEmpty ? 0 : await bridge.importSummaries(jsonEncode(summaries));
+    if (!withSettings) return count;
     final settings = (await userDoc.collection('backup').doc('settings').get()).data()?['config'] as Map?;
     if (settings != null) {
       // Running timers and today's extras belong to the old phone's day, not this one.
@@ -376,7 +370,10 @@ final squadsRepoProvider = Provider<SquadsRepo>(
   (ref) => SquadsRepo(FirebaseAuth.instance, FirebaseFirestore.instance, ref.watch(bridgeProvider)),
 );
 
-final authUserProvider = StreamProvider<User?>((ref) => FirebaseAuth.instance.authStateChanges());
+/// The signed-in Google user, or null. An old guest login counts as signed out (it is removed at start-up).
+final authUserProvider = StreamProvider<User?>(
+  (ref) => FirebaseAuth.instance.authStateChanges().map((u) => u != null && u.isAnonymous ? null : u),
+);
 
 final profileProvider = FutureProvider<Profile?>((ref) {
   ref.watch(authUserProvider);
