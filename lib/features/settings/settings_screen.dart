@@ -136,22 +136,12 @@ class _SettingsBody extends ConsumerWidget {
             onTap: () => _showPrivacy(context),
           ),
           const _CrashReportsTile(),
-          const ListTile(
-            leading: Icon(Icons.cloud_done_outlined),
-            title: Text('Auto backup'),
-            subtitle: Text('Android saves your data to your own Google Drive and brings it back on a new phone with the same Google account.'),
-          ),
           ListTile(
             leading: const Icon(Icons.table_view_rounded),
             title: const Text('Export to spreadsheet (CSV)'),
             subtitle: const Text('Every counted reel: day, time, app'),
             trailing: const ProTag(),
             onTap: () => _exportCsv(context, ref),
-          ),
-          ListTile(
-            leading: const Icon(Icons.delete_outline_rounded, color: BB.coral),
-            title: const Text('Delete all data', style: TextStyle(color: BB.coral, fontWeight: FontWeight.w700)),
-            onTap: () => _deleteAll(context, ref),
           ),
         ]),
         const SectionTitle('Help & about'),
@@ -213,29 +203,6 @@ class _SettingsBody extends ConsumerWidget {
     }
   }
 
-  Future<void> _deleteAll(BuildContext context, WidgetRef ref) async {
-    final ok = await _confirm(context, 'Delete all data?', 'All counts and settings on this phone will be erased. This cannot be undone.', 'Delete');
-    if (!ok) return;
-    await ref.read(bridgeProvider).deleteAllData();
-    refreshAll(ref);
-    if (context.mounted) showSnack(context, 'All data deleted');
-  }
-
-  Future<bool> _confirm(BuildContext context, String title, String body, String action) async {
-    return await showDialog<bool>(
-          context: context,
-          builder: (context) => AlertDialog(
-            title: Text(title),
-            content: Text(body),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-              TextButton(onPressed: () => Navigator.pop(context, true), child: Text(action, style: const TextStyle(color: BB.coral))),
-            ],
-          ),
-        ) ??
-        false;
-  }
-
   void _showPrivacy(BuildContext context) {
     const heading = TextStyle(fontSize: 18, fontWeight: FontWeight.w800);
     showModalBottomSheet<void>(
@@ -254,12 +221,15 @@ class _SettingsBody extends ConsumerWidget {
             const Text('• Your answers to "Why are you here?"'),
             const Text('• Your settings'),
             const SizedBox(height: 16),
+            const Text('Backed up to your account', style: heading),
+            const SizedBox(height: 8),
+            const Text('• Your daily totals (reels, minutes, per app, busiest hours) and your settings, stored in your '
+                'Brain Bean account, linked to your Google sign-in. Never individual reels.'),
+            const SizedBox(height: 16),
             const Text('Shared only if you use it', style: heading),
             const SizedBox(height: 8),
             const Text('• Squads: your nickname, avatar and reel counts (this week and today) are shown to your squad. '
                 'Never which reels, apps or times.'),
-            const Text('• Cloud backup (only if you sign in with Google): your daily totals and settings, saved to '
-                'your Google account. Never individual reels.'),
             const Text('• Nudges: a push address, so squad friends can send you a nudge.'),
             const Text('• Crash reports (you can turn them off): technical details when the app crashes.'),
             const SizedBox(height: 16),

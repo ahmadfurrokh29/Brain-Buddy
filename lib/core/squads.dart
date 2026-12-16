@@ -267,6 +267,19 @@ class SquadsRepo {
 
   Future<void> rename(Squad s, String name) => db.collection('squads').doc(s.id).update({'name': name});
 
+  /// Settings → Sign out: uploads the latest counts, signs out, then clears this phone so the next account
+  /// starts empty (signing in again restores everything). Returns false, changing nothing, if the upload
+  /// failed; [force] signs out anyway and loses what wasn't backed up.
+  Future<bool> signOutAndClearPhone({bool force = false}) async {
+    if (!force) {
+      final ok = await bridge.backupAndWait().timeout(const Duration(seconds: 20), onTimeout: () => false);
+      if (!ok) return false;
+    }
+    await signOut();
+    await bridge.deleteAllData();
+    return true;
+  }
+
   Future<void> signOut() async {
     final uid = user?.uid;
     if (uid != null) await forgetPushToken(uid);

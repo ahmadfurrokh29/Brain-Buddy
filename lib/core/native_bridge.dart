@@ -20,6 +20,8 @@ class NativeBridge {
 
   /// Uploads day summaries and settings to the signed-in Google account now.
   Future<void> backupNow() => _method.invokeMethod('backupNow');
+  /// Uploads now and waits; false if it didn't reach the cloud (offline, not signed in).
+  Future<bool> backupAndWait() async => await _method.invokeMethod<bool>('backupAndWait') ?? false;
   /// After restoring settings from the cloud: this phone may now update the cloud copy of them.
   Future<void> settingsRestored() => _method.invokeMethod('settingsRestored');
 

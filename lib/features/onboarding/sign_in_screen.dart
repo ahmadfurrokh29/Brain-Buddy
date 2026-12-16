@@ -34,7 +34,8 @@ Future<int?> signInWithGoogleFlow(BuildContext context, WidgetRef ref) async {
   return days;
 }
 
-/// Setup: sign in with Google, or skip. Signing in is optional; it backs up history and unlocks Squads.
+/// Setup: sign in with Google. Required: the account holds the user's history (backed up automatically).
+/// Also where the app lands after signing out or deleting the account.
 class SignInScreen extends ConsumerStatefulWidget {
   const SignInScreen({super.key});
 
@@ -54,14 +55,21 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
   }
 
   /// A restored backup brings back the old apps and budget, so the next step starts from them.
-  void _next({bool restored = false}) => context.go(restored ? '/setup/apps?restored=1' : '/setup/apps');
+  /// Someone who already finished setup (an older version let them skip signing in) goes straight home.
+  void _next({bool restored = false}) {
+    if (ref.read(onboardingDoneProvider)) return context.go('/home');
+    context.go(restored ? '/setup/apps?restored=1' : '/setup/apps');
+  }
 
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     final user = ref.watch(authUserProvider).value;
     return Scaffold(
-      appBar: AppBar(leading: BackButton(onPressed: () => context.go('/welcome'))),
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leading: ref.watch(onboardingDoneProvider) ? null : BackButton(onPressed: () => context.go('/welcome')),
+      ),
       body: SafeArea(
         top: false,
         child: ListView(padding: const EdgeInsets.fromLTRB(24, 0, 24, 24), children: [
@@ -104,9 +112,8 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                     : const Icon(Icons.account_circle_rounded),
                 label: const Text('Continue with Google'),
               ),
-              const SizedBox(height: 4),
-              TextButton(onPressed: _busy ? null : _next, child: const Text('Skip for now')),
-              Text('You can sign in later in Settings.',
+              const SizedBox(height: 8),
+              Text('Only daily totals are backed up, never which reels you watch.',
                   style: t.bodySmall?.copyWith(color: context.muted), textAlign: TextAlign.center),
             ],
           ]),

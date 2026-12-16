@@ -37,6 +37,11 @@ class NativeBridge(private val activity: Activity, messenger: BinaryMessenger) {
 
     init {
         MethodChannel(messenger, "brain_buddy/native").setMethodCallHandler { call, result ->
+            // Answers once the upload has finished, so signing out never clears counts that aren't in the cloud yet.
+            if (call.method == "backupAndWait") {
+                CloudBackup.backup(activity, force = true) { ok -> result.success(ok) }
+                return@setMethodCallHandler
+            }
             try {
                 result.success(handle(call))
             } catch (e: Exception) {

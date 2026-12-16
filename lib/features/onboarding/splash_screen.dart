@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -39,7 +40,10 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
       Future<void>.delayed(Duration(milliseconds: max(0, _total - since))),
     ]);
     if (!mounted) return;
-    context.go(ref.read(onboardingDoneProvider) ? '/home' : '/welcome');
+    if (!ref.read(onboardingDoneProvider)) return context.go('/welcome');
+    // Signing in is required: someone who skipped it in an older version signs in before going on.
+    final user = FirebaseAuth.instance.currentUser;
+    context.go(user != null && !user.isAnonymous ? '/home' : '/setup/sign-in');
   }
 
   @override

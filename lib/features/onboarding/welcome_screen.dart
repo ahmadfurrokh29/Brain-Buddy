@@ -153,8 +153,8 @@ class _SlidePrivate extends StatelessWidget {
         );
     return _Slide(
       art: Column(children: [
-        row(Icons.phone_android_rounded, 'Stays on your phone', 'Your scroll data is never uploaded.'),
-        row(Icons.person_off_rounded, 'No survey, login optional', 'Start right away. Sign in only if you want backup.'),
+        row(Icons.lock_rounded, 'Private by design', 'Only daily totals are backed up, never which reels you watch.'),
+        row(Icons.bolt_rounded, 'No survey', 'One tap with Google and you are ready.'),
         row(Icons.favorite_rounded, 'Free core features', 'Counting and daily limits are free forever.'),
       ]),
       title: 'Free and private',

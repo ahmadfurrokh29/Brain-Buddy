@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Auto Backup rules for Android 11 and older. -->
+<!-- Android Auto Backup is off (allowBackup="false"): history lives in the user's Brain Bean account,
+     and a backup on Google Drive would bring data back after sign-out or account deletion.
+     This file is for Android 11 and older; it excludes everything in case backup is ever forced on. -->
 <full-backup-content>
-    <include domain="database" path="." />
-    <include domain="sharedpref" path="." />
+    <exclude domain="root" path="." />
+    <exclude domain="file" path="." />
+    <exclude domain="database" path="." />
+    <exclude domain="sharedpref" path="." />
+    <exclude domain="external" path="." />
 </full-backup-content>

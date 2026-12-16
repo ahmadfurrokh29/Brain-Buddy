@@ -79,9 +79,10 @@ A friendly brain mascot sits on top of the reel apps, **eats each reel you watch
 - Invite codes, owner controls, automatic clean-up of inactive members.
 
 ### Accounts & data
-- **Optional Google sign-in** during setup (or later in Settings); the app works fully without an account.
+- **Google sign-in** during setup (one tap, required): the account holds your history.
 - **Automatic cloud backup** while signed in, restored on sign-in and merged across phones without double counting.
-- Export to **CSV** or a backup file; one-tap **online account deletion**.
+- **Sign out** backs up the latest counts, then clears the phone; **Delete account** removes everything, online and on the phone.
+- Export every counted reel to **CSV**.
 - **Reliability Doctor:** checks the counter keeps running and gives phone-specific fixes (Samsung, Xiaomi, Oppo, Vivo, Huawei…).
 
 ---
@@ -199,7 +200,7 @@ flutter test
 ## Privacy
 
 - Brain Bean only looks at the apps you choose, and only to count reels. It never reads messages, passwords or anything you type, and never stores screenshots or reel content.
-- Your reel history stays on your phone. It's shared only if **you** sign in: Squads see your nickname and reel *counts*, and Cloud backup keeps daily totals in your own Google account.
+- Individual reels stay on your phone. Cloud backup keeps only daily totals and settings in your Brain Bean account (linked to your Google sign-in), and Squads see only your nickname and reel *counts*. Android Auto Backup is off.
 - You can delete your online account and everything in it at any time, from inside the app.
 
 ---

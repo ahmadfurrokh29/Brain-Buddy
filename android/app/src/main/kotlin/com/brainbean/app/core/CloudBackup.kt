@@ -18,12 +18,13 @@ object CloudBackup {
     private const val ESTABLISHED_DAYS = 3
     private var lastRun = 0L
 
-    fun backup(context: Context, force: Boolean = false) {
+    /** [onDone] reports whether the upload reached the cloud (sign-out waits for it before clearing the phone). */
+    fun backup(context: Context, force: Boolean = false, onDone: ((Boolean) -> Unit)? = null) {
         val now = System.currentTimeMillis()
         if (!force && now - lastRun < MIN_GAP_MS) return
         val config = Config(context)
-        val user = try { FirebaseAuth.getInstance().currentUser } catch (_: Exception) { null } ?: return
-        if (user.isAnonymous) return
+        val user = try { FirebaseAuth.getInstance().currentUser } catch (_: Exception) { null }
+        if (user == null || user.isAnonymous) { onDone?.invoke(false); return }
         lastRun = now
 
         val db = Db.get(context)
@@ -38,14 +39,17 @@ object CloudBackup {
         when {
             config.settingsSettledUid == user.uid || db.localDayCount() >= ESTABLISHED_DAYS -> {
                 config.settingsSettledUid = user.uid
-                upload(config, db, user.uid, userDoc, days, today, withSettings = true)
+                upload(config, db, user.uid, userDoc, days, today, withSettings = true, onDone)
             }
             else -> settingsDoc.get()
                 .addOnSuccessListener { snap ->
                     if (!snap.exists()) config.settingsSettledUid = user.uid
-                    upload(config, db, user.uid, userDoc, days, today, withSettings = !snap.exists())
+                    upload(config, db, user.uid, userDoc, days, today, withSettings = !snap.exists(), onDone)
                 }
-                .addOnFailureListener { Log.w("BrainBuddy", "Cloud backup: could not check settings: ${it.message}") }
+                .addOnFailureListener {
+                    Log.w("BrainBuddy", "Cloud backup: could not check settings: ${it.message}")
+                    onDone?.invoke(false)
+                }
         }
     }
 
@@ -57,6 +61,7 @@ object CloudBackup {
         days: List<String>,
         today: String,
         withSettings: Boolean,
+        onDone: ((Boolean) -> Unit)?,
     ) {
         val batch = FirebaseFirestore.getInstance().batch()
         var writes = 0
@@ -76,7 +81,11 @@ object CloudBackup {
                     config.lastBackupDay = today
                     config.lastBackupUid = uid
                 }
+                onDone?.invoke(true)
             }
-            .addOnFailureListener { Log.w("BrainBuddy", "Cloud backup failed: ${it.message}") }
+            .addOnFailureListener {
+                Log.w("BrainBuddy", "Cloud backup failed: ${it.message}")
+                onDone?.invoke(false)
+            }
     }
 }
