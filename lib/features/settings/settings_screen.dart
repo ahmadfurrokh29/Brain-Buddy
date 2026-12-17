@@ -122,9 +122,9 @@ class _SettingsBody extends ConsumerWidget {
             leading: const Icon(Icons.workspace_premium_rounded, color: Color(0xFFE0A800)),
             title: const Text('Brain Bean Pro'),
             subtitle: Text(kBetaAllPro ? 'All Pro features are free during the beta' : 'Locks, schedules, insights and more'),
-            // While everything is free in the beta there is nothing to buy, so the row only informs.
-            trailing: kBetaAllPro ? null : const Icon(Icons.chevron_right_rounded),
-            onTap: kBetaAllPro ? null : () => context.push('/pro'),
+            // Opens the Pro page even in the beta, to see what Pro includes (buying is off until launch).
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => context.push('/pro'),
           ),
         ]),
         const SectionTitle('Privacy & data'),
