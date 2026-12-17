@@ -10,6 +10,7 @@ import '../../core/providers.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/brain_buddy.dart';
 import '../../widgets/common.dart';
+import '../badges/badges_screen.dart';
 import '../insights/receipt_sheet.dart';
 import '../limits/earn_reels.dart';
 import '../onboarding/setup_apps_screen.dart' show AppBadge;
@@ -85,6 +86,7 @@ class HomeScreen extends ConsumerWidget {
                 ],
                 StatTile(icon: Icons.local_fire_department_rounded, color: BB.coral, value: '$streak', label: streak == 1 ? 'day streak' : 'day streak'),
               ]),
+              const BadgesRow(),
               if (c.earnEnabled) ...[const SizedBox(height: 12), EarnReelsCard(c: c)],
               // Sunday and Monday: the week's receipt is ready to look at and share.
               if (DateTime.now().weekday == DateTime.sunday || DateTime.now().weekday == DateTime.monday) ...[

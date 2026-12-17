@@ -27,6 +27,7 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.brainbean.app.core.Config
 import com.brainbean.app.core.Mood
 
 /**
@@ -43,6 +44,14 @@ class Overlays(private val ctx: Context) {
     private var counterParams: WindowManager.LayoutParams? = null
     private var lastWatched = -1
     private val closeMouth = Runnable { counterBrain?.closeMouth() }
+    private val config = Config(ctx)
+    private var counterHidden = false
+    /** Auto-hide: fades the counter out and lets touches pass through to the reel underneath. */
+    private val fadeCounter = Runnable {
+        val view = counter ?: return@Runnable
+        view.animate().alpha(0f).setDuration(400).withEndAction { setCounterTouchable(false) }.start()
+        counterHidden = true
+    }
     private val positions = ctx.getSharedPreferences("bb_overlay", Context.MODE_PRIVATE)
     private var lock: View? = null
     private var intent: View? = null
@@ -86,12 +95,38 @@ class Overlays(private val ctx: Context) {
             lastWatched = -1
         }
         updateCounter(watched, budget)
+        wakeCounter()
+    }
+
+    /**
+     * Shows the counter again and, with auto-hide on, fades it out 3 seconds after the last new reel or count.
+     * With auto-hide off it simply stays (and comes back if the setting was just turned off).
+     */
+    private fun wakeCounter() {
+        val view = counter ?: return
+        main.removeCallbacks(fadeCounter)
+        if (counterHidden || view.alpha < 1f) {
+            view.animate().cancel()
+            view.animate().alpha(1f).setDuration(150).start()
+            setCounterTouchable(true)
+            counterHidden = false
+        }
+        if (config.autoHideCounter) main.postDelayed(fadeCounter, 3_000)
+    }
+
+    private fun setCounterTouchable(on: Boolean) {
+        val view = counter ?: return
+        val lp = counterParams ?: return
+        lp.flags = if (on) lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        else lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        try { wm.updateViewLayout(view, lp) } catch (_: Exception) {}
     }
 
     fun updateCounter(watched: Int, budget: Int) {
         counter ?: return
         counterBrain?.mood = Mood.of(watched, budget)
         val counted = lastWatched in 0 until watched
+        if (counted || (!config.autoHideCounter && counterHidden)) wakeCounter()
         if (counted) main.removeCallbacks(closeMouth)
         setNumber("$watched/$budget", eat = counted)
         lastWatched = watched
@@ -103,6 +138,7 @@ class Overlays(private val ctx: Context) {
      */
     fun counterSawSwipe(waitMs: Long) {
         val brain = counterBrain ?: return
+        wakeCounter()
         brain.openMouth()
         main.removeCallbacks(closeMouth)
         main.postDelayed(closeMouth, waitMs)
@@ -161,6 +197,8 @@ class Overlays(private val ctx: Context) {
 
     fun hideCounter() {
         main.removeCallbacks(closeMouth)
+        main.removeCallbacks(fadeCounter)
+        counterHidden = false
         counter?.let { remove(it) }
         counter = null
         counterBrain = null
@@ -175,6 +213,7 @@ class Overlays(private val ctx: Context) {
         view.setOnTouchListener { v, e ->
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    main.removeCallbacks(fadeCounter) // don't fade away while being dragged
                     startX = lp.x; startY = lp.y
                     downX = e.rawX; downY = e.rawY
                     moved = false
@@ -194,6 +233,7 @@ class Overlays(private val ctx: Context) {
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     if (moved) positions.edit().putInt("x", lp.x).putInt("y", lp.y).apply()
                     else counterBrain?.poke() // a tap makes the brain wobble
+                    if (counter === v) wakeCounter()
                     true
                 }
                 else -> false

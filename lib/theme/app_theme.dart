@@ -58,6 +58,10 @@ class AppTheme {
       displayColor: dark ? Colors.white : BB.ink,
     );
     return base.copyWith(
+      // Pages fade and slide in a little instead of Android's default zoom.
+      pageTransitionsTheme: const PageTransitionsTheme(builders: {
+        TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
+      }),
       scaffoldBackgroundColor: dark ? BB.night : BB.cloud,
       textTheme: text,
       appBarTheme: AppBarTheme(

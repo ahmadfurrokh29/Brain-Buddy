@@ -50,6 +50,8 @@ class Config(context: Context) {
     val ignoreAds get() = prefs.getBoolean("ignoreAds", true)
     val dayStartHour get() = prefs.getInt("dayStartHour", 0)
     val floatingCounter get() = prefs.getBoolean("floatingCounter", true)
+    /** The floating counter fades away a few seconds after each new reel or count. */
+    val autoHideCounter get() = prefs.getBoolean("autoHideCounter", false)
     val intentPause get() = prefs.getBoolean("intentPause", false)
     val intentWaitSec get() = prefs.getInt("intentWaitSec", 3)
     val warn50 get() = prefs.getBoolean("warn50", false)
@@ -326,6 +328,7 @@ class Config(context: Context) {
         "ignoreAds" to ignoreAds,
         "dayStartHour" to dayStartHour,
         "floatingCounter" to floatingCounter,
+        "autoHideCounter" to autoHideCounter,
         "intentPause" to intentPause,
         "intentWaitSec" to intentWaitSec,
         "warn50" to warn50,
@@ -378,7 +381,7 @@ class Config(context: Context) {
                 "schedules" -> if (keepsActiveSchedule(v as String)) e.putString("schedules", v)
                 "appBudgets" -> e.putString("appBudgets", v as String)
                 "squadIds" -> e.putStringSet("squadIds", (v as List<*>).map { it.toString() }.toSet())
-                "showSkimmed", "ignoreAds", "floatingCounter", "intentPause", "warn50", "warn80", "warn100" ->
+                "showSkimmed", "ignoreAds", "floatingCounter", "autoHideCounter", "intentPause", "warn50", "warn80", "warn100" ->
                     e.putBoolean(k as String, v as Boolean)
                 "pausedUntil" -> e.putLong("pausedUntil", (v as Number).toLong())
             }

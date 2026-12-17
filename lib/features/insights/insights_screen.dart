@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/haptics.dart';
 import '../../core/models.dart';
 import '../../core/providers.dart';
 import '../../theme/app_theme.dart';
@@ -88,6 +89,7 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
                 selected: {_range},
                 showSelectedIcon: false,
                 onSelectionChanged: (s) => setState(() {
+                    Haptics.tick();
                   _range = s.first;
                   _offset = 0;
                 }),
@@ -97,7 +99,10 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
                 children: [
                   IconButton(
                     tooltip: 'Earlier',
-                    onPressed: nav.earlier == null ? null : () => setState(() => _offset = nav.earlier!),
+                    onPressed: nav.earlier == null ? null : () {
+                          Haptics.tick();
+                          setState(() => _offset = nav.earlier!);
+                        },
                     icon: const Icon(Icons.chevron_left_rounded),
                   ),
                   Expanded(
@@ -105,7 +110,10 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
                   ),
                   IconButton(
                     tooltip: 'Later',
-                    onPressed: nav.later == null ? null : () => setState(() => _offset = nav.later!),
+                    onPressed: nav.later == null ? null : () {
+                          Haptics.tick();
+                          setState(() => _offset = nav.later!);
+                        },
                     icon: const Icon(Icons.chevron_right_rounded),
                   ),
                 ],

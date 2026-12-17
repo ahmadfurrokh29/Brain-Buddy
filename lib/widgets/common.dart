@@ -71,7 +71,16 @@ class StatTile extends StatelessWidget {
         child: Column(children: [
           CircleAvatar(radius: 16, backgroundColor: color.withValues(alpha: 0.15), child: Icon(icon, size: 18, color: color)),
           const SizedBox(height: 8),
-          Text(value, style: t.titleLarge),
+          // Plain numbers count up to their new value; other values (like "6m") just appear.
+          if (int.tryParse(value) case final n?)
+            TweenAnimationBuilder<int>(
+              tween: IntTween(begin: 0, end: n),
+              duration: const Duration(milliseconds: 600),
+              curve: Curves.easeOutCubic,
+              builder: (_, v, _) => Text('$v', style: t.titleLarge),
+            )
+          else
+            Text(value, style: t.titleLarge),
           Text(label, style: t.bodySmall?.copyWith(color: context.muted), textAlign: TextAlign.center),
         ]),
       ),

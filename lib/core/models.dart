@@ -48,6 +48,7 @@ class AppConfig {
   final bool ignoreAds;
   final int dayStartHour;
   final bool floatingCounter;
+  final bool autoHideCounter;
   final bool intentPause;
   final int intentWaitSec;
   final bool warn50;
@@ -108,6 +109,7 @@ class AppConfig {
     required this.ignoreAds,
     required this.dayStartHour,
     required this.floatingCounter,
+    required this.autoHideCounter,
     required this.intentPause,
     required this.intentWaitSec,
     required this.warn50,
@@ -142,6 +144,7 @@ class AppConfig {
         ignoreAds: m['ignoreAds'] as bool? ?? true,
         dayStartHour: _int(m['dayStartHour']),
         floatingCounter: m['floatingCounter'] as bool? ?? true,
+        autoHideCounter: m['autoHideCounter'] as bool? ?? false,
         intentPause: m['intentPause'] as bool? ?? false,
         intentWaitSec: _int(m['intentWaitSec']),
         warn50: m['warn50'] as bool? ?? false,

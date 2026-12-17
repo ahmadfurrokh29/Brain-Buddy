@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/badges.dart';
 import '../../core/providers.dart';
 
 import '../../core/squads.dart';
@@ -113,6 +114,7 @@ class _AccountSectionState extends ConsumerState<AccountSection> {
   /// After signing out or deleting the account the phone is empty: back to the sign-in page.
   void _leave() {
     ref.read(onboardingDoneProvider.notifier).reset();
+    BadgeStore.clear(ref.read(prefsProvider));
     refreshAll(ref);
     if (mounted) context.go('/setup/sign-in');
   }

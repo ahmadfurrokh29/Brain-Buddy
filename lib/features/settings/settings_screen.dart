@@ -96,6 +96,13 @@ class _SettingsBody extends ConsumerWidget {
             title: const Text('Floating counter'),
           ),
           SwitchListTile(
+            secondary: const Icon(Icons.visibility_off_outlined),
+            value: c.autoHideCounter,
+            onChanged: c.floatingCounter ? (v) => cfg.set({'autoHideCounter': v}) : null,
+            title: const Text('Auto-hide counter'),
+            subtitle: const Text('Fades away 3 seconds after each reel'),
+          ),
+          SwitchListTile(
             secondary: const Icon(Icons.psychology_alt_outlined),
             value: c.intentPause,
             onChanged: (v) => cfg.set({'intentPause': v}),
@@ -113,6 +120,13 @@ class _SettingsBody extends ConsumerWidget {
               label: (m) => switch (m) { ThemeMode.system => 'Same as phone', ThemeMode.light => 'Light', ThemeMode.dark => 'Dark' },
               onChanged: (m) => ref.read(themeModeProvider.notifier).set(m),
             ),
+          ),
+          SwitchListTile(
+            secondary: const Icon(Icons.vibration_rounded),
+            value: ref.watch(vibrationProvider),
+            onChanged: (v) => ref.read(vibrationProvider.notifier).set(v),
+            title: const Text('Vibration'),
+            subtitle: const Text('Small taps on buttons, badges and limits'),
           ),
         ]),
         const AccountSection(),

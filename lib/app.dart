@@ -8,6 +8,7 @@ import 'core/nudges.dart';
 import 'core/providers.dart';
 import 'core/squads.dart';
 import 'core/startup.dart';
+import 'features/badges/badges_screen.dart';
 import 'features/doctor/doctor_screen.dart';
 import 'features/home/home_screen.dart';
 import 'features/insights/insights_screen.dart';
@@ -37,6 +38,7 @@ final _router = GoRouter(
     GoRoute(path: '/setup/permissions', builder: (_, _) => const PermissionsScreen()),
     GoRoute(path: '/doctor', builder: (_, _) => const DoctorScreen()),
     GoRoute(path: '/pro', builder: (_, _) => const PaywallScreen()),
+    GoRoute(path: '/badges', builder: (_, _) => const BadgesScreen()),
     GoRoute(path: '/squads/:id', builder: (_, state) => SquadDetailScreen(squadId: state.pathParameters['id']!)),
     StatefulShellRoute.indexedStack(
       builder: (_, _, shell) => MainShell(shell: shell),

@@ -1,3 +1,4 @@
+import 'haptics.dart';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -19,11 +20,29 @@ final prefsProvider = Provider<SharedPreferences>((ref) => throw UnimplementedEr
 /// Ticks whenever the native counter reports a change, so screens refresh live.
 final changesProvider = StreamProvider<void>((ref) => ref.watch(bridgeProvider).changes);
 
+/// Settings → Vibration (stored on this phone, not in the account).
+class VibrationNotifier extends Notifier<bool> {
+  static const key = 'haptics';
+
+  @override
+  bool build() => ref.watch(prefsProvider).getBool(key) ?? true;
+
+  void set(bool on) {
+    ref.read(prefsProvider).setBool(key, on);
+    Haptics.enabled = on;
+    state = on;
+    Haptics.tick();
+  }
+}
+
+final vibrationProvider = NotifierProvider<VibrationNotifier, bool>(VibrationNotifier.new);
+
 class ConfigNotifier extends AsyncNotifier<AppConfig> {
   @override
   Future<AppConfig> build() => ref.watch(bridgeProvider).getConfig();
 
   Future<void> set(Map<String, Object?> values) async {
+    Haptics.tick(); // every setting change: switches, dropdowns, steppers
     state = AsyncData(await ref.read(bridgeProvider).setConfig(values));
   }
 
