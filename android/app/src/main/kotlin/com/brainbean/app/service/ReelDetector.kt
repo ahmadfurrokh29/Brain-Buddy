@@ -15,8 +15,16 @@ import com.brainbean.app.core.TargetApp
  */
 object ReelDetector {
 
-    /** [texts] are the reel's own texts, longest first. */
-    data class Snapshot(val texts: List<String>, val isAd: Boolean)
+    /**
+     * [texts] are the reel's own texts, longest first. [notReel]: the page between reels isn't a video
+     * at all, such as Instagram's "Suggested for you" profile cards; it is never counted.
+     */
+    data class Snapshot(val texts: List<String>, val isAd: Boolean, val notReel: Boolean = false)
+
+    /** Headings of the profile-suggestion pages Instagram (and others) put between reels. */
+    private val SUGGESTION_HEADINGS = listOf(
+        "suggested for you", "is better with friends", "people you may know", "suggested accounts", "accounts you may like",
+    )
 
     /** YouTube nests reel texts ~25 levels deep, so the walk must be generous. */
     private const val MAX_NODES = 1500
@@ -71,14 +79,19 @@ object ReelDetector {
         val scope = pageById(root, app, screen) ?: currentPage(root, app, screen) ?: root
         val texts = LinkedHashSet<String>()
         var isAd = false
+        var followButtons = 0
+        var suggestionHeading = false
         val r = Rect()
         walk(scope) { node ->
             if (!node.isVisibleToUser) return@walk
             node.getBoundsInScreen(r)
             if (!mostlyOnScreen(r, screen)) return@walk
+            val label = (node.text ?: node.contentDescription)?.toString()?.trim()?.lowercase()
+            if (label == "follow" || label == "follow back") followButtons++
             for (raw in listOfNotNull(node.text?.toString(), node.contentDescription?.toString())) {
                 val s = raw.trim()
                 val lower = s.lowercase()
+                if (SUGGESTION_HEADINGS.any { lower.contains(it) }) suggestionHeading = true
                 if (lower in AD_LABELS || lower.startsWith("sponsored")) isAd = true
                 if (s.length < 3 || s.length > 300) continue
                 if (lower in UI_WORDS || UI_PREFIXES.any { lower.startsWith(it) }) continue
@@ -89,7 +102,9 @@ object ReelDetector {
                 texts.add(s)
             }
         }
-        return Snapshot(texts.sortedByDescending { it.length }, isAd)
+        // A reel has one Follow button (two for a collab). A grid of profile cards has one per card.
+        val notReel = followButtons >= 3 || (followButtons >= 2 && suggestionHeading)
+        return Snapshot(texts.sortedByDescending { it.length }, isAd, notReel)
     }
 
     private val COUNT_WORDS = Regex("""\d[\d.,]*\+?\s*(k|m|b|thousand|million|billion|views?|likes?|comments?|replies|others?|shares?|votes?|reactions?|posts?|followers?|videos?)\b""")

@@ -13,6 +13,9 @@ import android.graphics.Canvas
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.provider.Settings
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationManagerCompat
@@ -63,6 +66,10 @@ class NativeBridge(private val activity: Activity, messenger: BinaryMessenger) {
     }
 
     private fun handle(call: MethodCall): Any? = when (call.method) {
+        "vibrate" -> {
+            vibrate(call.argument<String>("kind") ?: "tick")
+            true
+        }
         "getConfig" -> {
             config.settleFocus()
             // Same rule as the counter: earned reels that lift the limit also lift a budget Hard lock.
@@ -164,6 +171,31 @@ class NativeBridge(private val activity: Activity, messenger: BinaryMessenger) {
         }
         "openAutostartSettings" -> openAutostart()
         else -> throw IllegalArgumentException("Unknown method ${call.method}")
+    }
+
+    /**
+     * The phone's vibrator, called directly. Flutter's haptics go through Android's "touch feedback"
+     * setting, which is off on many Samsung phones, so taps didn't vibrate there.
+     */
+    private fun vibrate(kind: String) {
+        val vibrator = if (Build.VERSION.SDK_INT >= 31) {
+            activity.getSystemService(VibratorManager::class.java)?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION") activity.getSystemService(Vibrator::class.java)
+        } ?: return
+        if (!vibrator.hasVibrator()) return
+        // Durations in ms and strengths (1–255): a light tick, a firmer tap, and a double pulse for good news.
+        val (timings, strengths) = when (kind) {
+            "tap" -> longArrayOf(0, 25) to intArrayOf(0, 140)
+            "success" -> longArrayOf(0, 40, 90, 60) to intArrayOf(0, 200, 0, 255)
+            else -> longArrayOf(0, 12) to intArrayOf(0, 90)
+        }
+        try {
+            vibrator.vibrate(
+                if (vibrator.hasAmplitudeControl()) VibrationEffect.createWaveform(timings, strengths, -1)
+                else VibrationEffect.createWaveform(timings, -1),
+            )
+        } catch (_: Exception) {}
     }
 
     private fun afterDataChange() {

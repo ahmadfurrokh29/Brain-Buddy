@@ -52,6 +52,8 @@ class ReelCounterService : AccessibilityService() {
     private var curStart = 0L
     private var curDone = false
     private var curIsAd = false
+    /** The page on screen isn't a reel (profile suggestions): neither watched nor skimmed. */
+    private var curNotReel = false
 
     /** A swipe happened since the current reel started. Reels only change with a swipe (or auto-advance). */
     private var pendingScroll = false
@@ -298,6 +300,20 @@ class ReelCounterService : AccessibilityService() {
         }
 
         val snap = ReelDetector.snapshot(root, app, screen)
+        if (snap.notReel) {
+            // Profile suggestions between reels. Their cards change while you look at them, which made
+            // each new set of profiles count as a new reel. Leave the last real reel and count nothing.
+            if (!curNotReel) {
+                log("suggestions page, not a reel: not counted")
+                finishReel()
+                curKey = "not-a-reel-${System.currentTimeMillis()}"
+                curNotReel = true
+                curDone = true
+                main.removeCallbacks(watchCheck)
+            }
+            pendingScroll = false
+            return
+        }
         val texts = withoutChrome(app.pkg, snap.texts).take(8)
         if (texts.isNotEmpty()) emptySince = 0L
         if (texts.isNotEmpty()) {
@@ -431,6 +447,7 @@ class ReelCounterService : AccessibilityService() {
         curStart = shownSince
         curDone = false
         curIsAd = isAd
+        curNotReel = false
         main.removeCallbacks(watchCheck)
         main.postDelayed(watchCheck, (config.dwellSec * 1000L - (now - shownSince)).coerceAtLeast(0))
     }
@@ -466,7 +483,7 @@ class ReelCounterService : AccessibilityService() {
         val shown = System.currentTimeMillis() - curStart
         // With "Ignore ads" off, ads are treated like any other reel, so a quickly skipped ad is skimmed too.
         val ignoredAd = curIsAd && config.ignoreAds
-        if (!curDone && !ignoredAd && shown > 300 && key !in counted) {
+        if (!curDone && !ignoredAd && !curNotReel && shown > 300 && key !in counted) {
             log("skimmed $key after ${shown}ms")
             counted.add(key)
             db.insertEvent(day, pkg, key, "skimmed")

@@ -145,41 +145,56 @@ class BadgesScreen extends ConsumerWidget {
   }
 }
 
-/// What a badge takes; an earned one can be celebrated again.
+/// What a badge takes, in a card in the middle of the screen (like the celebration).
+/// An earned badge can be celebrated again.
 void showBadgeDetails(BuildContext context, WidgetRef ref, BadgeDef b, String? earnedOn) {
   Haptics.tick();
-  showModalBottomSheet<void>(
+  final earned = earnedOn != null;
+  showDialog<void>(
     context: context,
-    showDragHandle: true,
     useRootNavigator: true,
-    builder: (sheet) => SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          BadgeIcon(badge: b, earned: earnedOn != null, size: 88),
-          const SizedBox(height: 12),
-          Text(b.name, style: Theme.of(sheet).textTheme.headlineSmall),
-          const SizedBox(height: 4),
-          Text(b.description, textAlign: TextAlign.center, style: TextStyle(color: sheet.muted)),
-          const SizedBox(height: 8),
-          Text(
-            earnedOn != null ? 'Earned on ${DateFormat('d MMMM yyyy').format(DateTime.parse(earnedOn))}' : 'Not earned yet',
-            style: const TextStyle(fontWeight: FontWeight.w700),
-          ),
-          if (earnedOn != null) ...[
+    builder: (dialog) {
+      final t = Theme.of(dialog).textTheme;
+      return Dialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 32),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 28, 24, 12),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            BadgeIcon(badge: b, earned: earned, size: 96).animate().scale(begin: const Offset(0.7, 0.7), duration: 300.ms, curve: Curves.easeOutBack),
+            const SizedBox(height: 16),
+            Text(b.name, style: t.headlineSmall, textAlign: TextAlign.center),
+            const SizedBox(height: 4),
+            Text(b.description, textAlign: TextAlign.center, style: TextStyle(color: dialog.muted)),
             const SizedBox(height: 12),
-            TextButton.icon(
-              onPressed: () {
-                Navigator.pop(sheet);
-                celebrateBadges(context, ref, [b.id], replay: true);
-              },
-              icon: const Icon(Icons.celebration_rounded),
-              label: const Text('Celebrate again'),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: (earned ? b.color : dialog.muted).withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Text(
+                earned ? 'Earned on ${DateFormat('d MMMM yyyy').format(DateTime.parse(earnedOn))}' : 'Not earned yet',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
             ),
-          ],
-        ]),
-      ),
-    ),
+            const SizedBox(height: 12),
+            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              if (earned)
+                TextButton.icon(
+                  onPressed: () {
+                    Navigator.pop(dialog);
+                    celebrateBadges(context, ref, [b.id], replay: true);
+                  },
+                  icon: const Icon(Icons.celebration_rounded),
+                  label: const Text('Celebrate again'),
+                ),
+              TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('Close')),
+            ]),
+          ]),
+        ),
+      );
+    },
   );
 }
 
