@@ -62,6 +62,12 @@ final daysProvider = FutureProvider.family<List<DaySummary>, int>((ref, count) {
   return ref.watch(bridgeProvider).getDays(count);
 });
 
+/// Days that have data, for skipping empty days, weeks and months in Insights.
+final dataDaysProvider = FutureProvider<List<String>>((ref) {
+  ref.watch(changesProvider);
+  return ref.watch(bridgeProvider).daysWithData();
+});
+
 final patternsProvider = FutureProvider.family<Patterns, int>((ref, count) {
   ref.watch(changesProvider);
   return ref.watch(bridgeProvider).getPatterns(count);

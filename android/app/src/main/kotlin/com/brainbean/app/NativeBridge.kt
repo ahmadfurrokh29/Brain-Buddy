@@ -143,6 +143,7 @@ class NativeBridge(private val activity: Activity, messenger: BinaryMessenger) {
             config.toMap()
         }
         "exportCsv" -> db.exportCsv()
+        "daysWithData" -> db.daysWithData()
         "deleteAllData" -> {
             db.clearAll()
             config.clear()

@@ -74,6 +74,10 @@ class NativeBridge {
 
   Future<void> requestActivityRecognition() => _method.invokeMethod('requestActivityRecognition');
 
+  /// Every day with something recorded (counted here or restored), oldest first, as yyyy-MM-dd.
+  Future<List<String>> daysWithData() async =>
+      ((await _method.invokeMethod<List>('daysWithData')) ?? const []).cast<String>();
+
   Future<String> exportCsv() async => (await _method.invokeMethod<String>('exportCsv'))!;
 
   Future<void> deleteAllData() => _method.invokeMethod('deleteAllData');
