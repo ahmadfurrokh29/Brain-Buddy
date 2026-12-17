@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -23,24 +25,41 @@ class InsightsScreen extends ConsumerStatefulWidget {
 class _InsightsScreenState extends ConsumerState<InsightsScreen> {
   _Range _range = _Range.week;
 
+  /// 0 = this day / week / month, -1 = the one before, and so on.
+  int _offset = 0;
+
+  /// How far back the arrows go.
+  static const _maxBack = {_Range.day: 365, _Range.week: 52, _Range.month: 12};
+
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     final config = ref.watch(configProvider).value;
-    final days = ref.watch(daysProvider(_range == _Range.month ? 30 : 7));
+    final today = _today(config?.dayStartHour ?? 0);
+    final period = _Period.of(_range, _offset, today);
+    // Every day from the period's first day up to today (the native side counts back from today).
+    final days = ref.watch(daysProvider(today.difference(period.start).inDays + 1));
 
     return Scaffold(
       appBar: AppBar(title: const Text('Insights')),
       body: days.when(
+        skipLoadingOnReload: true,
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(child: Text('$e')),
         data: (list) {
           final budget = config?.budget ?? 30;
-          final shown = _range == _Range.day ? [list.last] : list;
+          final byKey = {for (final d in list) d.day: d};
+          // The whole period; days still to come are empty and drawn as blank slots.
+          final all = [
+            for (var d = period.start; !d.isAfter(period.end); d = DateTime(d.year, d.month, d.day + 1))
+              byKey[_key(d)] ?? DaySummary.empty(_key(d)),
+          ];
+          final shown = all.where((d) => !d.date.isAfter(today)).toList();
           final total = shown.fold(0, (s, d) => s + d.watched);
           final minutes = shown.fold(0, (s, d) => s + d.minutes);
           final skimmed = shown.fold(0, (s, d) => s + d.skimmed);
           final unlocks = shown.fold(0, (s, d) => s + d.unlocks);
+          final isDay = _range == _Range.day;
           return ListView(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
             children: [
@@ -52,17 +71,34 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
                 ],
                 selected: {_range},
                 showSelectedIcon: false,
-                onSelectionChanged: (s) => setState(() => _range = s.first),
+                onSelectionChanged: (s) => setState(() {
+                  _range = s.first;
+                  _offset = 0;
+                }),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 8),
               Row(children: [
-                StatTile(icon: Icons.movie_filter_rounded, color: BB.mint, value: '$total', label: _range == _Range.day ? 'reels today' : 'reels'),
+                IconButton(
+                  tooltip: 'Earlier',
+                  onPressed: _offset > -_maxBack[_range]! ? () => setState(() => _offset--) : null,
+                  icon: const Icon(Icons.chevron_left_rounded),
+                ),
+                Expanded(child: Text(period.label(today), style: t.titleMedium, textAlign: TextAlign.center)),
+                IconButton(
+                  tooltip: 'Later',
+                  onPressed: _offset < 0 ? () => setState(() => _offset++) : null,
+                  icon: const Icon(Icons.chevron_right_rounded),
+                ),
+              ]),
+              const SizedBox(height: 8),
+              Row(children: [
+                StatTile(icon: Icons.movie_filter_rounded, color: BB.mint, value: '$total', label: 'reels'),
                 const SizedBox(width: 10),
                 StatTile(
                   icon: Icons.av_timer_rounded,
                   color: const Color(0xFF8BD17C),
-                  value: _range == _Range.day ? formatMinutes(minutes) : '${(total / shown.length).round()}',
-                  label: _range == _Range.day ? 'in reels' : 'daily average',
+                  value: isDay ? formatMinutes(minutes) : '${shown.isEmpty ? 0 : (total / shown.length).round()}',
+                  label: isDay ? 'in reels' : 'daily average',
                 ),
                 const SizedBox(width: 10),
                 StatTile(icon: Icons.lock_open_rounded, color: BB.coral, value: '$unlocks', label: 'extra unlocks'),
@@ -73,15 +109,17 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
                 icon: const Icon(Icons.receipt_long_rounded),
                 label: const Text('My Weekly Reel Receipt'),
               ),
-              SectionTitle(_range == _Range.day ? 'Reels by hour' : 'Reels per day'),
+              SectionTitle(isDay ? 'Reels by hour' : 'Reels per day'),
               BBCard(
                 padding: const EdgeInsets.fromLTRB(8, 20, 16, 8),
                 child: SizedBox(
                   height: 200,
-                  child: _range == _Range.day ? _HourChart(day: list.last) : _DaysChart(days: list, budget: budget),
+                  child: isDay
+                      ? _HourChart(day: all.single)
+                      : _DaysChart(days: all, today: today, budget: budget, month: _range == _Range.month),
                 ),
               ),
-              if (_range != _Range.day) ...[
+              if (!isDay) ...[
                 const SectionTitle('Time in reels'),
                 BBCard(
                   child: Row(children: [
@@ -98,13 +136,14 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
               ],
               const SectionTitle('Apps'),
               _AppsBreakdown(days: shown),
-              if (_range != _Range.day)
-                PatternsSection(days: shown.length, appTotals: _watchedByApp(shown)),
-              if (_range == _Range.day && list.last.intents.isNotEmpty) ...[
+              // Patterns look back from today, so they belong to the current week or month only.
+              if (!isDay && _offset == 0)
+                PatternsSection(days: _range == _Range.month ? 30 : 7, appTotals: _watchedByApp(shown)),
+              if (isDay && all.single.intents.isNotEmpty) ...[
                 const SectionTitle('Why you opened reels'),
                 BBCard(
                   child: Column(children: [
-                    for (final e in list.last.intents.entries)
+                    for (final e in all.single.intents.entries)
                       ListTile(contentPadding: EdgeInsets.zero, dense: true, title: Text(e.key), trailing: Text('${e.value}×')),
                   ]),
                 ),
@@ -114,6 +153,55 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
         },
       ),
     );
+  }
+}
+
+/// Today's date as the app counts it: a day starts at the "New day starts at" hour, not at midnight.
+DateTime _today(int dayStartHour) {
+  final now = DateTime.now().subtract(Duration(hours: dayStartHour));
+  return DateTime(now.year, now.month, now.day);
+}
+
+String _key(DateTime d) => DateFormat('yyyy-MM-dd').format(d);
+
+/// A calendar day, week (Monday to Sunday) or month, [offset] periods before the current one.
+class _Period {
+  final _Range range;
+  final DateTime start;
+  final DateTime end;
+  const _Period(this.range, this.start, this.end);
+
+  factory _Period.of(_Range range, int offset, DateTime today) {
+    switch (range) {
+      case _Range.day:
+        final d = DateTime(today.year, today.month, today.day + offset);
+        return _Period(range, d, d);
+      case _Range.week:
+        final monday = DateTime(today.year, today.month, today.day - (today.weekday - 1) + 7 * offset);
+        return _Period(range, monday, DateTime(monday.year, monday.month, monday.day + 6));
+      case _Range.month:
+        final first = DateTime(today.year, today.month + offset, 1);
+        return _Period(range, first, DateTime(first.year, first.month + 1, 0));
+    }
+  }
+
+  String label(DateTime today) {
+    switch (range) {
+      case _Range.day:
+        final ago = today.difference(start).inDays;
+        if (ago == 0) return 'Today';
+        if (ago == 1) return 'Yesterday';
+        return DateFormat('EEE d MMM${start.year == today.year ? '' : ' yyyy'}').format(start);
+      case _Range.week:
+        if (!start.isAfter(today) && !end.isBefore(today)) return 'This week';
+        final sameMonth = start.month == end.month;
+        final year = end.year == today.year ? '' : ' ${end.year}';
+        return sameMonth
+            ? '${start.day} – ${DateFormat('d MMM').format(end)}$year'
+            : '${DateFormat('d MMM').format(start)} – ${DateFormat('d MMM').format(end)}$year';
+      case _Range.month:
+        return DateFormat(start.year == today.year ? 'MMMM' : 'MMMM yyyy').format(start);
+    }
   }
 }
 
@@ -130,68 +218,109 @@ Map<String, int> _watchedByApp(List<DaySummary> days) {
 
 class _DaysChart extends StatelessWidget {
   final List<DaySummary> days;
+  final DateTime today;
   final int budget;
-  const _DaysChart({required this.days, required this.budget});
+  final bool month;
+  const _DaysChart({required this.days, required this.today, required this.budget, required this.month});
 
   @override
   Widget build(BuildContext context) {
-    final maxY = [budget, ...days.map((d) => d.watched)].reduce((a, b) => a > b ? a : b) * 1.2;
-    final labelEvery = days.length > 10 ? 5 : 1;
-    return BarChart(
-      BarChartData(
-        maxY: maxY <= 0 ? 10 : maxY,
-        gridData: const FlGridData(show: false),
-        borderData: FlBorderData(show: false),
-        barTouchData: BarTouchData(
-          touchTooltipData: BarTouchTooltipData(
-            getTooltipItem: (group, _, rod, _) => BarTooltipItem(
-              '${DateFormat('EEE d MMM').format(days[group.x].date)}\n${rod.toY.round()} reels',
-              const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
-            ),
+    final most = days.fold(0, (a, d) => d.watched > a ? d.watched : a);
+    // Sized to the user's own days. The limit line is included only when it's near them: a 500 limit
+    // would otherwise squash normal 100-reel days into slivers. An empty period shows the limit.
+    final limitFits = most == 0 || budget <= most * 1.5;
+    final axis = _Axis.of(limitFits ? (most > budget ? most : budget) : most);
+    final dayCount = days.length;
+    return Stack(children: [
+      BarChart(
+        BarChartData(
+          maxY: axis.max,
+          gridData: FlGridData(
+            drawVerticalLine: false,
+            horizontalInterval: axis.step,
+            getDrawingHorizontalLine: (_) => FlLine(color: context.muted.withValues(alpha: 0.15), strokeWidth: 1),
           ),
-        ),
-        extraLinesData: ExtraLinesData(horizontalLines: [
-          HorizontalLine(
-            y: budget.toDouble(),
-            color: BB.coral.withValues(alpha: 0.7),
-            strokeWidth: 1.5,
-            dashArray: [6, 4],
-            label: HorizontalLineLabel(show: true, alignment: Alignment.topLeft, style: const TextStyle(color: BB.coral, fontSize: 11, fontWeight: FontWeight.w700), labelResolver: (_) => 'Budget'),
-          ),
-        ]),
-        titlesData: FlTitlesData(
-          topTitles: const AxisTitles(),
-          rightTitles: const AxisTitles(),
-          leftTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, reservedSize: 32, getTitlesWidget: _leftTitle)),
-          bottomTitles: AxisTitles(
-            sideTitles: SideTitles(
-              showTitles: true,
-              reservedSize: 24,
-              getTitlesWidget: (value, meta) {
-                final i = value.toInt();
-                if (i < 0 || i >= days.length || (days.length - 1 - i) % labelEvery != 0) return const SizedBox.shrink();
-                final fmt = days.length > 10 ? 'd' : 'E';
-                return Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Text(DateFormat(fmt).format(days[i].date), style: TextStyle(fontSize: 11, color: context.muted)),
+          borderData: FlBorderData(show: false),
+          barTouchData: BarTouchData(
+            touchTooltipData: BarTouchTooltipData(
+              getTooltipItem: (group, _, rod, _) {
+                final d = days[group.x];
+                if (d.date.isAfter(today)) return null;
+                return BarTooltipItem(
+                  '${DateFormat('EEE d MMM').format(d.date)}\n${d.watched} reels',
+                  const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
                 );
               },
             ),
           ),
-        ),
-        barGroups: [
-          for (var i = 0; i < days.length; i++)
-            BarChartGroupData(x: i, barRods: [
-              BarChartRodData(
-                toY: days[i].watched.toDouble(),
-                width: days.length > 10 ? 6 : 18,
-                color: days[i].watched > budget ? BB.coral : BB.mint,
-                borderRadius: BorderRadius.circular(6),
+          extraLinesData: ExtraLinesData(horizontalLines: [
+            if (limitFits)
+              HorizontalLine(
+                y: budget.toDouble(),
+                color: BB.coral.withValues(alpha: 0.7),
+                strokeWidth: 1.5,
+                dashArray: [6, 4],
+                label: HorizontalLineLabel(
+                  show: true,
+                  alignment: Alignment.topRight,
+                  style: const TextStyle(color: BB.coral, fontSize: 11, fontWeight: FontWeight.w700),
+                  labelResolver: (_) => 'Limit',
+                ),
               ),
-            ]),
-        ],
+          ]),
+          titlesData: FlTitlesData(
+            topTitles: const AxisTitles(),
+            rightTitles: const AxisTitles(),
+            leftTitles: axis.titles,
+            bottomTitles: AxisTitles(
+              sideTitles: SideTitles(
+                showTitles: true,
+                reservedSize: 24,
+                interval: 1,
+                getTitlesWidget: (value, meta) {
+                  final i = value.toInt();
+                  if (i < 0 || i >= dayCount) return const SizedBox.shrink();
+                  final date = days[i].date;
+                  // Month: 1, 5, 10, 15, 20, 25, 30. Week: Mon … Sun.
+                  if (month && date.day != 1 && date.day % 5 != 0) return const SizedBox.shrink();
+                  final isToday = !date.isBefore(today) && !date.isAfter(today);
+                  return SideTitleWidget(
+                    meta: meta,
+                    child: Text(
+                      month ? '${date.day}' : DateFormat('E').format(date),
+                      maxLines: 1,
+                      softWrap: false,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: isToday ? BB.mintDark : context.muted,
+                        fontWeight: isToday ? FontWeight.w800 : FontWeight.w400,
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+          barGroups: [
+            for (var i = 0; i < dayCount; i++)
+              BarChartGroupData(x: i, barRods: [
+                BarChartRodData(
+                  toY: days[i].watched.toDouble(),
+                  width: month ? 6 : 18,
+                  color: days[i].watched > budget ? BB.coral : BB.mint,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+              ]),
+          ],
+        ),
       ),
-    );
+      if (!limitFits)
+        Positioned(
+          top: 0,
+          right: 0,
+          child: Text('Limit $budget ↑', style: const TextStyle(color: BB.coral, fontSize: 11, fontWeight: FontWeight.w700)),
+        ),
+    ]);
   }
 }
 
@@ -201,26 +330,36 @@ class _HourChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final maxY = day.hours.fold(0, (a, b) => a > b ? a : b);
+    final axis = _Axis.of(day.hours.fold(0, (a, b) => a > b ? a : b));
     return BarChart(
       BarChartData(
-        maxY: maxY <= 0 ? 5 : maxY * 1.2,
-        gridData: const FlGridData(show: false),
+        maxY: axis.max,
+        gridData: FlGridData(
+          drawVerticalLine: false,
+          horizontalInterval: axis.step,
+          getDrawingHorizontalLine: (_) => FlLine(color: context.muted.withValues(alpha: 0.15), strokeWidth: 1),
+        ),
         borderData: FlBorderData(show: false),
         titlesData: FlTitlesData(
           topTitles: const AxisTitles(),
           rightTitles: const AxisTitles(),
-          leftTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, reservedSize: 28, getTitlesWidget: _leftTitle)),
+          leftTitles: axis.titles,
           bottomTitles: AxisTitles(
             sideTitles: SideTitles(
               showTitles: true,
               reservedSize: 24,
+              interval: 1,
               getTitlesWidget: (value, meta) {
                 final h = value.toInt();
                 if (h % 6 != 0) return const SizedBox.shrink();
-                return Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Text(h == 0 ? '12am' : h == 12 ? '12pm' : h < 12 ? '${h}am' : '${h - 12}pm', style: TextStyle(fontSize: 11, color: context.muted)),
+                return SideTitleWidget(
+                  meta: meta,
+                  child: Text(
+                    h == 0 ? '12am' : h == 12 ? '12pm' : h < 12 ? '${h}am' : '${h - 12}pm',
+                    maxLines: 1,
+                    softWrap: false,
+                    style: TextStyle(fontSize: 11, color: context.muted),
+                  ),
                 );
               },
             ),
@@ -290,9 +429,45 @@ class _AppsBreakdown extends StatelessWidget {
   }
 }
 
-/// Left axis numbers. The chart's top edge isn't a round number (e.g. 43.2), so its label is left out:
-/// it overlapped the round label just below it.
-Widget _leftTitle(double value, TitleMeta meta) {
-  if (value == meta.max && value % meta.appliedInterval != 0) return const SizedBox.shrink();
-  return SideTitleWidget(meta: meta, child: Text(meta.formattedValue, style: const TextStyle(fontSize: 12)));
+/// A value axis with round steps (1, 2 or 5 × 10ⁿ) and 3–5 labels, sized to [most]:
+/// 0 / 10 / 20 / 30 / 40 or 0 / 100 / 200 / 300. Labels are short (1.2k) and never wrap,
+/// and the label column is as wide as its longest label, so numbers can't break onto two lines.
+class _Axis {
+  final double max;
+  final double step;
+  const _Axis(this.max, this.step);
+
+  factory _Axis.of(int most) {
+    if (most <= 0) return const _Axis(10, 5);
+    final raw = most / 4;
+    final magnitude = math.pow(10, (math.log(raw) / math.ln10).floor()).toDouble();
+    final step = [1, 2, 5, 10].map((m) => m * magnitude).firstWhere((s) => s >= raw).clamp(1, double.infinity).toDouble();
+    // A little headroom so the tallest bar never touches the top line.
+    return _Axis((most * 1.05 / step).ceil() * step, step);
+  }
+
+  static String format(double v) {
+    if (v < 1000) return v.round().toString();
+    final k = v / 1000;
+    return '${k == k.roundToDouble() ? k.round() : k.toStringAsFixed(1)}k';
+  }
+
+  AxisTitles get titles {
+    final longest = format(max).length;
+    return AxisTitles(
+      sideTitles: SideTitles(
+        showTitles: true,
+        interval: step,
+        reservedSize: 12 + longest * 8.0,
+        getTitlesWidget: (value, meta) {
+          // Only the round steps; fl_chart can also ask for the top edge when it isn't one.
+          if ((value / step - (value / step).round()).abs() > 0.001) return const SizedBox.shrink();
+          return SideTitleWidget(
+            meta: meta,
+            child: Text(format(value), maxLines: 1, softWrap: false, overflow: TextOverflow.visible, style: const TextStyle(fontSize: 12)),
+          );
+        },
+      ),
+    );
+  }
 }

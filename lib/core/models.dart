@@ -216,6 +216,10 @@ class DaySummary {
         intents: ((m['intents'] as Map?) ?? const {}).map((k, v) => MapEntry(k.toString(), _int(v))),
       );
 
+  /// A day with nothing counted (or one that hasn't happened yet), for charts.
+  factory DaySummary.empty(String day) =>
+      DaySummary(day: day, watched: 0, skimmed: 0, ads: 0, ms: 0, unlocks: 0, apps: const [], hours: List.filled(24, 0), intents: const {});
+
   int get minutes => (ms / 60000).round();
   DateTime get date => DateTime.parse(day);
 }
