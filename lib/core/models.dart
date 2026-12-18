@@ -86,9 +86,6 @@ class AppConfig {
   /// Reels an hour chosen by the user; 0 means automatic ([budget] over 16 waking hours).
   final int hourlyLimit;
 
-  /// Unused reels from earlier in the day are saved, up to one extra hour's worth.
-  final bool hourlyCarry;
-
   /// The schedule blocking reels right now, if any.
   final String? activeScheduleId;
   final int activeScheduleUntil;
@@ -106,7 +103,6 @@ class AppConfig {
     required this.appBudgets,
     this.hourlyEnabled = false,
     this.hourlyLimit = 0,
-    this.hourlyCarry = false,
     required this.activeScheduleId,
     required this.activeScheduleUntil,
     required this.lockMode,
@@ -144,7 +140,6 @@ class AppConfig {
         appBudgets: (jsonDecode(m['appBudgets'] as String? ?? '{}') as Map).map((k, v) => MapEntry(k as String, _int(v))),
         hourlyEnabled: m['hourlyEnabled'] as bool? ?? false,
         hourlyLimit: _int(m['hourlyLimit']),
-        hourlyCarry: m['hourlyCarry'] as bool? ?? false,
         activeScheduleId: (m['activeSchedule'] as Map?)?['id'] as String?,
         activeScheduleUntil: _int((m['activeSchedule'] as Map?)?['until']),
         lockMode: m['lockMode'] as String? ?? 'gentle',

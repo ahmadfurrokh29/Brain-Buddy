@@ -32,6 +32,7 @@ class _PaywallScreenState extends State<PaywallScreen> {
     (Icons.lock_rounded, 'Firm & Hard locks', 'Locks that really hold'),
     (Icons.schedule_rounded, 'Schedules', 'Bedtime, study and work hours'),
     (Icons.apps_rounded, 'Per-app budgets', 'A limit for each app'),
+    (Icons.schedule_rounded, 'Hourly limit', "Don't use your whole day's reels in one go"),
     (Icons.directions_walk_rounded, 'Earn your reels', 'Steps and focus add reels'),
     (Icons.insights_rounded, 'Trigger insights', 'Heat map and weak moments'),
     (Icons.table_view_rounded, 'Export your data', 'Your history as a spreadsheet'),

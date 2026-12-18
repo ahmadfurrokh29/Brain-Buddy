@@ -243,16 +243,16 @@ class Overlays(private val ctx: Context) {
 
     // ---------------------------------------------------------------- lock screen (Gentle)
 
-    /** Gentle lock: a breathing break, then "Close app" or "5 more reels". */
+    /** Gentle lock: a breathing break, then "Close app" or "5 more reels" (none for the hourly limit). */
     fun showGentleLock(
-        watched: Int, budget: Int, appName: String? = null, onClose: () -> Unit, onMore: () -> Unit, onPlay: (() -> Unit)? = null,
+        watched: Int, budget: Int, appName: String? = null, onClose: () -> Unit, onMore: (() -> Unit)?, onPlay: (() -> Unit)? = null,
         title: String = "Time for a brain break", message: String? = null,
     ) {
         if (lock != null) return
         val (root, actions) = lockScreen(Mood.MELTED, title, message ?: limitMessage(watched, budget, appName), breathing = true)
         actions.addView(button("Close app", primary = true) { hideLock(); onClose() })
         if (onPlay != null) actions.addView(playButton(onPlay).withTop(8))
-        actions.addView(button("5 more reels", primary = false) { gentleReadyAt = 0; hideLock(); onMore() }.withTop(8))
+        if (onMore != null) actions.addView(button("5 more reels", primary = false) { gentleReadyAt = 0; hideLock(); onMore() }.withTop(8))
         if (!add(root, lockParams())) return
         lock = root
         quietMedia()

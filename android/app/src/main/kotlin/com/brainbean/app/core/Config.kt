@@ -124,33 +124,13 @@ class Config(context: Context) {
     val hourlyEnabled get() = prefs.getBoolean("hourlyEnabled", false)
     /** Reels an hour chosen by the user; 0 means automatic (the daily budget over 16 waking hours). */
     val hourlyLimit get() = prefs.getInt("hourlyLimit", 0)
-    /** Reels not used earlier in the day can be saved, up to one extra hour's worth. */
-    val hourlyCarry get() = prefs.getBoolean("hourlyCarry", false)
 
     val hourlyPerHour get() = effectiveHourly(hourlyLimit, budget)
 
-    /** Extra reels for the current hour from "5 more reels" and the like, as JSON [[time, reels], …]. */
-    fun hourlyGrants(now: Long = System.currentTimeMillis()): List<Pair<Long, Int>> {
-        val list = try { JSONArray(prefs.getString("hourlyGrants", "[]")) } catch (_: Exception) { return emptyList() }
-        return (0 until list.length()).map { list.getJSONArray(it).let { g -> g.getLong(0) to g.getInt(1) } }
-            .filter { now - it.first < HOUR_MS }
-    }
-
-    fun addHourlyGrant(reels: Int, now: Long = System.currentTimeMillis()) {
-        val list = JSONArray()
-        (hourlyGrants(now) + (now to reels)).forEach { list.put(JSONArray().put(it.first).put(it.second)) }
-        prefs.edit().putString("hourlyGrants", list.toString()).apply()
-    }
-
-    /** When the current day started (the start before [nextDayStart]). */
-    fun dayStart(now: Long = System.currentTimeMillis()): Long =
-        Calendar.getInstance().apply { timeInMillis = nextDayStart(now); add(Calendar.DAY_OF_YEAR, -1) }.timeInMillis
-
-    /** Turning the hourly limit off, raising it or allowing saved reels is loosening, so it's refused during a lock. */
+    /** Turning the hourly limit off or raising it is loosening, so it's refused during a lock. */
     private fun loosensHourly(k: Any?, v: Any?): Boolean = when (k) {
         "hourlyEnabled" -> hourlyEnabled && v == false
         "hourlyLimit" -> hourlyEnabled && effectiveHourly((v as Number).toInt(), budget) > hourlyPerHour
-        "hourlyCarry" -> hourlyEnabled && v == true && !hourlyCarry
         else -> false
     }
 
@@ -390,7 +370,6 @@ class Config(context: Context) {
         "appBudgets" to appBudgetsJson,
         "hourlyEnabled" to hourlyEnabled,
         "hourlyLimit" to hourlyLimit,
-        "hourlyCarry" to hourlyCarry,
         "activeSchedule" to (activeSchedule()?.let { mapOf("id" to it.id, "name" to it.name, "until" to it.until) } ?: emptyMap<String, Any>()),
     )
 
@@ -409,14 +388,14 @@ class Config(context: Context) {
                     "hardDuration", "pausedUntil" -> continue
                     "emergencyPerWeek" -> if ((v as Number).toInt() > emergencyPerWeek) continue
                     "appBudgets" -> if (loosensAppBudgets(v as String)) continue
-                    "hourlyEnabled", "hourlyLimit", "hourlyCarry" -> if (loosensHourly(k, v)) continue
+                    "hourlyEnabled", "hourlyLimit" -> if (loosensHourly(k, v)) continue
                 }
             }
             when (k) {
                 KEY_TRACKED -> e.putStringSet(KEY_TRACKED, (v as List<*>).map { it.toString() }.toSet())
                 "budget", "dwellSec", "dayStartHour", "intentWaitSec", "emergencyPerWeek",
                 "stepsPerReward", "focusMinutes", "maxEarnPerDay", "hourlyLimit" -> e.putInt(k as String, (v as Number).toInt())
-                "earnEnabled", "hourlyEnabled", "hourlyCarry" -> e.putBoolean(k as String, v as Boolean)
+                "earnEnabled", "hourlyEnabled" -> e.putBoolean(k as String, v as Boolean)
                 "lockMode", "hardDuration" -> e.putString(k as String, v as String)
                 "schedules" -> if (keepsActiveSchedule(v as String)) e.putString("schedules", v)
                 "appBudgets" -> e.putString("appBudgets", v as String)

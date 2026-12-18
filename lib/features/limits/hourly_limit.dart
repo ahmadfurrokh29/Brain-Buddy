@@ -29,26 +29,23 @@ class HourlyLimitCard extends ConsumerWidget {
           value: on,
           // Turning it off would loosen the rules during a lock.
           onChanged: locked && on ? null : (v) => cfg.set({'hourlyEnabled': v}),
-          secondary: const CircleAvatar(backgroundColor: BB.mintLight, child: Icon(Icons.schedule_rounded, color: BB.mintDark)),
-          title: const Text('Hourly limit', style: TextStyle(fontWeight: FontWeight.w800)),
-          subtitle: Text(on
-              ? 'At most $perHour reels in any 60 minutes.'
-              : "Spread your reels over the day, so you can't use them all in one go."),
+          title: const Row(children: [
+            Text('Hourly limit', style: TextStyle(fontWeight: FontWeight.w800)),
+            SizedBox(width: 8),
+            ProTag(),
+          ]),
+          subtitle: const Text('Stops you from using your whole limit in one go.'),
         ),
         if (on) ...[
           const Divider(height: 1, indent: 16, endIndent: 16),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 12, 4),
+            padding: EdgeInsets.fromLTRB(16, 12, 12, auto ? 14 : 0),
             child: Row(children: [
               Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  const Text('Reels an hour', style: TextStyle(fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 2),
-                  Text(
-                    auto ? 'Automatic: ${c.budget} a day over 16 waking hours' : 'Automatic would be ${AppConfig.autoHourly(c.budget)}',
-                    style: TextStyle(color: context.muted, fontSize: 12),
-                  ),
-                ]),
+                child: Text(
+                  auto ? 'Automatic: ${c.budget} a day over 16 waking hours' : 'Automatic would be ${AppConfig.autoHourly(c.budget)} an hour',
+                  style: TextStyle(color: context.muted),
+                ),
               ),
               IconButton.filledTonal(
                 onPressed: perHour > 1 ? () => setPerHour(perHour - step) : null,
@@ -65,10 +62,9 @@ class HourlyLimitCard extends ConsumerWidget {
             ]),
           ),
           if (!auto)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Padding(
-                padding: const EdgeInsets.only(left: 8),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Center(
                 child: TextButton(
                   // Going back to automatic may raise the limit, which a lock doesn't allow.
                   onPressed: locked && AppConfig.autoHourly(c.budget) > perHour ? null : () => cfg.set({'hourlyLimit': 0}),
@@ -76,19 +72,6 @@ class HourlyLimitCard extends ConsumerWidget {
                 ),
               ),
             ),
-          SwitchListTile(
-            value: c.hourlyCarry,
-            onChanged: locked && !c.hourlyCarry ? null : (v) => cfg.set({'hourlyCarry': v}),
-            title: const Text('Save unused reels', style: TextStyle(fontWeight: FontWeight.w700)),
-            subtitle: Text("Reels you don't use earlier in the day carry over, up to $perHour extra in an hour."),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-            child: Text(
-              'Uses your lock style below. Your daily budget still applies.',
-              style: TextStyle(color: context.muted, fontSize: 12),
-            ),
-          ),
         ],
       ]),
     );

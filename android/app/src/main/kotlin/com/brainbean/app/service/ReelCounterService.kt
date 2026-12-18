@@ -629,54 +629,30 @@ class ReelCounterService : AccessibilityService() {
     }
 
     /**
-     * The hourly limit, using the chosen lock style. A Hard style here doesn't start a long lock: reels
-     * simply stay locked until the next one is allowed. Unlocks give reels for this hour only.
+     * The hourly limit. Whatever the lock style, it's a breathing break with no way to unlock more: the point
+     * is a real pause. It lifts by itself when the next reel is allowed.
      */
     private fun enforceHourlyLimit(now: Long): Boolean {
         if (!config.hourlyEnabled) return false
         val perHour = config.hourlyPerHour
-        val s = HourlyLimit.status(db.watchedTimes(day), now, perHour, config.hourlyCarry, config.dayStart(now), config.hourlyGrants(now))
-        if (!s.blocked) return false
+        val s = HourlyLimit.status(db.watchedTimes(day), now, perHour)
+        if (s.used < perHour) return false
         overlays.hideIntent()
         val time = DateFormat.getTimeFormat(this).format(Date(s.nextAt))
-        val message = "You've watched ${s.used} reels in the last hour. Your limit is $perHour an hour. Next reel at $time."
-        when (config.lockMode) {
-            "firm" -> overlays.showFirmLock(
-                s.used, s.allowance, config.firmWaitLeft(FIRM_WAIT_SEC),
-                title = "Hourly limit reached", message = message,
-                onClose = { safe("lockClose") { goHome() } },
-                onPlay = { playGame() },
-                onAskReason = { askReason { reason -> config.firmReadyAt = 0; allowMoreThisHour(5, "hourly_firm", reason) } },
-            )
-            "hard" -> overlays.showHardLock(
-                "Hourly limit reached",
-                "You've watched ${s.used} reels in the last hour. Reels unlock again at $time. Messages and stories still work.",
-                config.emergencyLeft(),
-                onClose = { safe("lockClose") { goHome() } },
-                onPlay = { playGame() },
-                onEmergency = { safe("hourlyEmergency") { config.useEmergency(); allowMoreThisHour(EMERGENCY_REELS, "hourly_emergency") } },
-            )
-            else -> overlays.showGentleLock(
-                s.used, s.allowance,
-                title = "Time for a brain break", message = message,
-                onClose = { safe("lockClose") { goHome() } },
-                onPlay = { playGame() },
-                onMore = { safe("hourlyGentle") { allowMoreThisHour(5, "hourly_gentle_plus5") } },
-            )
-        }
-        // Lift the lock by itself when the next reel is allowed, if they're still looking at it.
+        overlays.showGentleLock(
+            s.used, perHour,
+            title = "Hourly limit reached",
+            message = "You've watched ${s.used} reels in the last hour. Your limit is $perHour an hour. Next reel at $time.",
+            onClose = { safe("lockClose") { goHome() } },
+            onPlay = { playGame() },
+            onMore = null,
+        )
         main.removeCallbacks(hourlyLift)
         main.postDelayed(hourlyLift, (s.nextAt - now).coerceAtLeast(0) + 1000)
         return true
     }
 
     private val hourlyLift = Runnable { safe("hourlyLift") { if (overlays.isLockShowing && reelsPkg != null) recheckLock() } }
-
-    private fun allowMoreThisHour(reels: Int, kind: String, reason: String? = null) {
-        config.addHourlyGrant(reels)
-        db.insertUnlock(day, kind, reason)
-        CountBus.emit()
-    }
 
     /** The app's own budget (e.g. Instagram 20), using the same lock style but only for that app. */
     private fun enforceAppLimit(now: Long): Boolean {

@@ -34,11 +34,11 @@ void main() {
   testWidgets('the hourly card lays out, off and on', (tester) async {
     await _show(tester, _config());
     expect(find.text('Hourly limit'), findsOneWidget);
-    expect(find.text('Reels an hour'), findsNothing);
+    expect(find.textContaining('Automatic'), findsNothing);
 
     await _show(tester, _config(on: true));
-    expect(find.text('Reels an hour'), findsOneWidget);
+    expect(find.text('Automatic: 500 a day over 16 waking hours'), findsOneWidget);
     expect(find.text('32'), findsOneWidget);
-    expect(find.text('Save unused reels'), findsOneWidget);
+    expect(find.text('Save unused reels'), findsNothing);
   });
 }
