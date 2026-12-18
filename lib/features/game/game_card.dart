@@ -55,6 +55,8 @@ class GameCard extends ConsumerWidget {
                 Haptics.tap();
                 context.push('/game');
               },
+              // The theme's buttons are full width; in this row it must size to its label.
+              style: FilledButton.styleFrom(minimumSize: const Size(0, 44), padding: const EdgeInsets.symmetric(horizontal: 18)),
               icon: const Icon(Icons.sports_esports_rounded, size: 20),
               label: const Text('Play'),
             ),
