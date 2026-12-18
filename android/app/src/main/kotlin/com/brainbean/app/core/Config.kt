@@ -134,6 +134,35 @@ class Config(context: Context) {
         else -> false
     }
 
+    // ---------------------------------------------------------------- parent control
+
+    /** The parent's name when a parent's phone manages this one's limits ("" when not managed). */
+    val managedBy get() = prefs.getString("managedBy", "") ?: ""
+    val managedByUid get() = prefs.getString("managedByUid", "") ?: ""
+    val isManaged get() = managedByUid.isNotEmpty()
+
+    /**
+     * A parent linked this phone (or the link changed). On a newly managed phone tracking can't be paused and
+     * every supported reel app installed is counted.
+     */
+    fun setManaged(parentUid: String, parentName: String) {
+        val e = prefs.edit().putString("managedByUid", parentUid).putString("managedBy", parentName)
+        if (!isManaged) e.putLong("pausedUntil", 0L).remove(KEY_TRACKED)
+        e.apply()
+    }
+
+    /** The parent unlinked this phone: its rules stay as they are, but the child can change them again. */
+    fun clearManaged() = prefs.edit().remove("managedByUid").remove("managedBy").apply()
+
+    /** The parent's settings: written as they are, even during a lock (the parent decides). */
+    fun applyFromParent(values: Map<*, *>) = apply(values.filterKeys { it in PARENT_KEYS }, fromParent = true)
+
+    /**
+     * The settings a parent sets, as the parent's phone sees them, plus the reel apps on this phone (all of them
+     * are counted once it's managed), for the parent's per-app budgets.
+     */
+    fun parentMap(): Map<String, Any> = toMap().filterKeys { it in PARENT_KEYS } + (KEY_TRACKED to installedTargets.toList())
+
     // ---------------------------------------------------------------- per-app budgets
 
     /** Optional limits for single apps, e.g. {"com.instagram.android": 20}. Stored as JSON. */
@@ -370,6 +399,7 @@ class Config(context: Context) {
         "appBudgets" to appBudgetsJson,
         "hourlyEnabled" to hourlyEnabled,
         "hourlyLimit" to hourlyLimit,
+        "managedBy" to managedBy,
         "activeSchedule" to (activeSchedule()?.let { mapOf("id" to it.id, "name" to it.name, "until" to it.until) } ?: emptyMap<String, Any>()),
     )
 
@@ -377,10 +407,12 @@ class Config(context: Context) {
      * Applies a partial update coming from Flutter. Unknown keys are ignored.
      * During an active Hard lock, changes that would loosen it are refused here, not just hidden in the UI.
      */
-    fun apply(values: Map<*, *>) {
-        val locked = isHardLocked() || activeSchedule() != null
+    fun apply(values: Map<*, *>, fromParent: Boolean = false) {
+        val locked = !fromParent && (isHardLocked() || activeSchedule() != null)
         val e = prefs.edit()
         for ((k, v) in values) {
+            // On a managed phone only the parent changes the rules and what gets counted.
+            if (!fromParent && isManaged && k in CHILD_LOCKED_KEYS) continue
             if (locked) {
                 when (k) {
                     "budget" -> if ((v as Number).toInt() > budget) continue
@@ -397,7 +429,7 @@ class Config(context: Context) {
                 "stepsPerReward", "focusMinutes", "maxEarnPerDay", "hourlyLimit" -> e.putInt(k as String, (v as Number).toInt())
                 "earnEnabled", "hourlyEnabled" -> e.putBoolean(k as String, v as Boolean)
                 "lockMode", "hardDuration" -> e.putString(k as String, v as String)
-                "schedules" -> if (keepsActiveSchedule(v as String)) e.putString("schedules", v)
+                "schedules" -> (v as String).let { if (fromParent || keepsActiveSchedule(it)) e.putString("schedules", it) }
                 "appBudgets" -> e.putString("appBudgets", v as String)
                 "squadIds" -> e.putStringSet("squadIds", (v as List<*>).map { it.toString() }.toSet())
                 "showSkimmed", "ignoreAds", "floatingCounter", "autoHideCounter", "intentPause", "warn50", "warn80", "warn100" ->
@@ -418,6 +450,16 @@ class Config(context: Context) {
         const val REWARD_REELS = 10
 
         const val HOUR_MS = 60 * 60_000L
+
+        /** Settings a parent's phone sets on a managed phone. */
+        val PARENT_KEYS = setOf(
+            "budget", "hourlyEnabled", "hourlyLimit", "lockMode", "hardDuration", "schedules", "appBudgets",
+            "earnEnabled", "stepsPerReward", "focusMinutes", "maxEarnPerDay", "intentPause", "intentWaitSec",
+            "warn50", "warn80", "warn100",
+        )
+
+        /** Settings the child can't change on a managed phone: the parent's, plus what decides what's counted. */
+        val CHILD_LOCKED_KEYS = PARENT_KEYS + setOf(KEY_TRACKED, "dwellSec", "showSkimmed", "ignoreAds", "dayStartHour", "pausedUntil", "emergencyPerWeek")
 
         /** The automatic hourly limit spreads the daily budget over 16 waking hours. */
         fun effectiveHourly(chosen: Int, budget: Int) = if (chosen > 0) chosen else maxOf(1, (budget + 15) / 16)

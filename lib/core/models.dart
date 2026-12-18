@@ -80,6 +80,9 @@ class AppConfig {
   /// Optional daily limits for single apps, by package name.
   final Map<String, int> appBudgets;
 
+  /// The parent's name when a parent's phone manages this phone's limits (null when not managed).
+  final String? managedBy;
+
   /// Hourly limit: at most [hourlyPerHour] reels in any 60 minutes.
   final bool hourlyEnabled;
 
@@ -101,6 +104,7 @@ class AppConfig {
     required this.rewardReels,
     required this.schedules,
     required this.appBudgets,
+    this.managedBy,
     this.hourlyEnabled = false,
     this.hourlyLimit = 0,
     required this.activeScheduleId,
@@ -138,6 +142,7 @@ class AppConfig {
         rewardReels: _int(m['rewardReels']),
         schedules: ((jsonDecode(m['schedules'] as String? ?? '[]') as List).cast<Map<String, dynamic>>()).map(Schedule.fromJson).toList(),
         appBudgets: (jsonDecode(m['appBudgets'] as String? ?? '{}') as Map).map((k, v) => MapEntry(k as String, _int(v))),
+        managedBy: (m['managedBy'] as String?)?.isNotEmpty == true ? m['managedBy'] as String : null,
         hourlyEnabled: m['hourlyEnabled'] as bool? ?? false,
         hourlyLimit: _int(m['hourlyLimit']),
         activeScheduleId: (m['activeSchedule'] as Map?)?['id'] as String?,
@@ -163,6 +168,8 @@ class AppConfig {
         pausedUntil: _int(m['pausedUntil']),
         extraToday: _int(m['extraToday']),
       );
+
+  bool get isManaged => managedBy != null;
 
   int get allowanceToday => budget + extraToday + earnedToday;
 

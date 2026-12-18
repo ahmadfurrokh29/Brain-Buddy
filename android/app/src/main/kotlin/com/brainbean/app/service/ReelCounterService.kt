@@ -22,6 +22,7 @@ import com.brainbean.app.core.Config
 import com.brainbean.app.core.CountBus
 import com.brainbean.app.core.Db
 import com.brainbean.app.core.HourlyLimit
+import com.brainbean.app.core.ManagedSync
 import com.brainbean.app.core.CloudBackup
 import com.brainbean.app.core.SquadSync
 import com.brainbean.app.core.TargetApps
@@ -121,6 +122,7 @@ class ReelCounterService : AccessibilityService() {
         lastEventAt = System.currentTimeMillis()
         main.post(tick)
         registerSystemEvents()
+        ManagedSync.start(this)
         CountBus.emit()
     }
 
@@ -522,6 +524,7 @@ class ReelCounterService : AccessibilityService() {
         BrainWidgetProvider.refresh(this)
         CountBus.emit()
         SquadSync.sync(this)
+        ManagedSync.report(this)
         CloudBackup.backup(this)
         enforceLimits()
     }
@@ -606,7 +609,7 @@ class ReelCounterService : AccessibilityService() {
         val allowance = config.allowanceToday()
         if (watched < allowance) return enforceHourlyLimit(now) || enforceAppLimit(now)
         overlays.hideIntent()
-        when (config.lockMode) {
+        when (lockStyle()) {
             "firm" -> overlays.showFirmLock(
                 watched, allowance, config.firmWaitLeft(FIRM_WAIT_SEC),
                 onClose = { safe("lockClose") { goHome() } },
@@ -622,7 +625,7 @@ class ReelCounterService : AccessibilityService() {
                 watched, allowance,
                 onClose = { safe("lockClose") { goHome() } },
                 onPlay = { playGame() },
-                onMore = { safe("gentleMore") { allowMore(5, "gentle_plus5") } },
+                onMore = { safe("gentleMore") { allowMore(5, "gentle_plus5") } }.takeUnless { config.isManaged },
             )
         }
         return true
@@ -654,6 +657,12 @@ class ReelCounterService : AccessibilityService() {
 
     private val hourlyLift = Runnable { safe("hourlyLift") { if (overlays.isLockShowing && reelsPkg != null) recheckLock() } }
 
+    /**
+     * The lock style to show. On a parent-managed phone there's no way to unlock more, so Firm (whose point is
+     * typing a reason for 5 more) becomes a Gentle breathing break without "5 more reels".
+     */
+    private fun lockStyle(): String = if (config.isManaged && config.lockMode == "firm") "gentle" else config.lockMode
+
     /** The app's own budget (e.g. Instagram 20), using the same lock style but only for that app. */
     private fun enforceAppLimit(now: Long): Boolean {
         val pkg = reelsPkg ?: return false
@@ -673,7 +682,7 @@ class ReelCounterService : AccessibilityService() {
         val appAllowance = limit + config.appExtraToday(pkg)
         if (appWatched < appAllowance) return false
         overlays.hideIntent()
-        when (config.lockMode) {
+        when (lockStyle()) {
             "firm" -> overlays.showFirmLock(
                 appWatched, appAllowance, config.firmWaitLeft(FIRM_WAIT_SEC), appName = name,
                 onClose = { safe("lockClose") { goHome() } },
@@ -689,7 +698,7 @@ class ReelCounterService : AccessibilityService() {
                 appWatched, appAllowance, appName = name,
                 onClose = { safe("lockClose") { goHome() } },
                 onPlay = { playGame() },
-                onMore = { safe("appGentle") { allowMoreInApp(pkg, 5, "app_gentle_plus5") } },
+                onMore = { safe("appGentle") { allowMoreInApp(pkg, 5, "app_gentle_plus5") } }.takeUnless { config.isManaged },
             )
         }
         return true
@@ -711,7 +720,7 @@ class ReelCounterService : AccessibilityService() {
                     config.setAppHardLockedUntil(pkg, 0)
                     allowMoreInApp(pkg, EMERGENCY_REELS, "app_emergency")
                 }
-            },
+            }.takeUnless { config.isManaged },
         )
     }
 
@@ -737,7 +746,7 @@ class ReelCounterService : AccessibilityService() {
                     config.hardLockedUntil = 0
                     allowMore(EMERGENCY_REELS, "emergency")
                 }
-            },
+            }.takeUnless { config.isManaged },
         )
     }
 
@@ -818,7 +827,7 @@ class ReelCounterService : AccessibilityService() {
                     db.insertUnlock(day, "schedule_emergency", s.name)
                     CountBus.emit()
                 }
-            },
+            }.takeUnless { config.isManaged },
         )
     }
 

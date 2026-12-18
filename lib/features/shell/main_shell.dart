@@ -1,20 +1,31 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/haptics.dart';
+import '../../core/parent_control.dart';
+import '../../core/providers.dart';
 
 /// Bottom navigation for the main tabs. Switching tabs fades the new tab in and rises it slightly.
-class MainShell extends StatefulWidget {
+class MainShell extends ConsumerStatefulWidget {
   final StatefulNavigationShell shell;
   const MainShell({super.key, required this.shell});
 
   @override
-  State<MainShell> createState() => _MainShellState();
+  ConsumerState<MainShell> createState() => _MainShellState();
 }
 
-class _MainShellState extends State<MainShell> with SingleTickerProviderStateMixin {
+class _MainShellState extends ConsumerState<MainShell> with SingleTickerProviderStateMixin {
   late final _fade = AnimationController(vsync: this, duration: const Duration(milliseconds: 260), value: 1);
   late final _curve = CurvedAnimation(parent: _fade, curve: Curves.easeOutCubic);
+
+  @override
+  void initState() {
+    super.initState();
+    ref.listenManual(myLinkProvider, (_, next) {
+      if (next.hasValue) _syncLink(next.value);
+    }, fireImmediately: true);
+  }
 
   @override
   void didUpdateWidget(MainShell old) {
@@ -26,6 +37,20 @@ class _MainShellState extends State<MainShell> with SingleTickerProviderStateMix
   void dispose() {
     _fade.dispose();
     super.dispose();
+  }
+
+  /// Parent control: a link seen here (e.g. right after approving, or a parent's change) is applied at once;
+  /// the background counter does the same when the app is closed.
+  Future<void> _syncLink(LinkedDevice? link) async {
+    final bridge = ref.read(bridgeProvider);
+    if (link != null) {
+      await bridge.applyManaged(link.parentUid, parentName: link.parentName, config: link.config);
+    } else if (ref.read(configProvider).value?.isManaged == true) {
+      await bridge.applyManaged(null);
+    } else {
+      return;
+    }
+    ref.invalidate(configProvider);
   }
 
   @override

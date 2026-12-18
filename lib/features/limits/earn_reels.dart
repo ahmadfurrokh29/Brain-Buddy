@@ -8,6 +8,7 @@ import '../../core/models.dart';
 import '../../core/providers.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
+import 'limits_editor.dart';
 
 /// "Earn your reels" card: step progress toward the next reward, and focus sessions.
 /// Shown on Home (when switched on) and on the Limits screen.
@@ -44,8 +45,10 @@ class _EarnReelsCardState extends ConsumerState<EarnReelsCard> {
   }
 
   Future<void> _toggle(bool on) async {
-    if (on) await ref.read(bridgeProvider).requestActivityRecognition();
-    await ref.read(configProvider.notifier).set({'earnEnabled': on});
+    final editor = ref.read(limitsEditorProvider);
+    // Step counting needs permission on the phone that walks: a parent's phone can't ask for the child's.
+    if (on && !editor.remote) await ref.read(bridgeProvider).requestActivityRecognition();
+    await editor.set({'earnEnabled': on});
   }
 
   @override
@@ -53,6 +56,7 @@ class _EarnReelsCardState extends ConsumerState<EarnReelsCard> {
     final c = widget.c;
     final t = Theme.of(context).textTheme;
     final cfg = ref.read(configProvider.notifier);
+    final editor = ref.read(limitsEditorProvider);
     final stepsInto = c.stepsPerReward == 0 ? 0 : c.stepsToday % c.stepsPerReward;
     final capped = c.earnedToday >= c.maxEarnPerDay;
     final steps = NumberFormat.decimalPattern();
@@ -69,7 +73,8 @@ class _EarnReelsCardState extends ConsumerState<EarnReelsCard> {
         if (widget.showSettings && !c.earnEnabled)
           Text('Walk ${steps.format(c.stepsPerReward)} steps or finish a ${c.focusMinutes}-minute focus to add ${c.rewardReels} reels '
               '(up to ${c.maxEarnPerDay} a day).', style: TextStyle(color: context.muted)),
-        if (c.earnEnabled) ...[
+        // Today's steps and the focus button belong to the phone itself, not to a parent editing it.
+        if (c.earnEnabled && !editor.remote) ...[
           const SizedBox(height: 8),
           Text(
             capped
@@ -115,21 +120,21 @@ class _EarnReelsCardState extends ConsumerState<EarnReelsCard> {
             value: c.stepsPerReward,
             options: const [500, 1000, 2000, 3000],
             format: (v) => '${steps.format(v)} steps',
-            onChanged: (v) => cfg.set({'stepsPerReward': v}),
+            onChanged: (v) => editor.set({'stepsPerReward': v}),
           ),
           _Setting(
             label: 'Focus session',
             value: c.focusMinutes,
             options: const [15, 25, 45, 60],
             format: (v) => '$v min',
-            onChanged: (v) => cfg.set({'focusMinutes': v}),
+            onChanged: (v) => editor.set({'focusMinutes': v}),
           ),
           _Setting(
             label: 'Most reels earned per day',
             value: c.maxEarnPerDay,
             options: const [10, 20, 30, 50, 100],
             format: (v) => '$v reels',
-            onChanged: (v) => cfg.set({'maxEarnPerDay': v}),
+            onChanged: (v) => editor.set({'maxEarnPerDay': v}),
           ),
         ],
       ]),

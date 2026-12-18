@@ -5,6 +5,7 @@ import '../../core/models.dart';
 import '../../core/providers.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
+import 'limits_editor.dart';
 import '../onboarding/setup_apps_screen.dart' show AppBadge;
 
 /// "Per-app budgets" section of the Limits screen, e.g. Instagram 20, YouTube 10.
@@ -15,8 +16,9 @@ class AppBudgetsSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final targets = ref.watch(targetsProvider).value ?? const <TargetApp>[];
-    final apps = targets.where((a) => a.installed && a.pkgs.any(c.tracked.contains)).toList();
-    final cfg = ref.read(configProvider.notifier);
+    final cfg = ref.read(limitsEditorProvider);
+    // A child's apps aren't necessarily installed on the parent's phone: their phone's tracked list decides.
+    final apps = targets.where((a) => (cfg.remote || a.installed) && a.pkgs.any(c.tracked.contains)).toList();
 
     int? budgetOf(TargetApp a) => a.pkgs.map((p) => c.appBudgets[p]).whereType<int>().firstOrNull;
 

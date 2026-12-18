@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/badges.dart';
+import '../../core/parent_control.dart';
 import '../../core/providers.dart';
 
 import '../../core/squads.dart';
@@ -29,6 +30,8 @@ class _AccountSectionState extends ConsumerState<AccountSection> {
   Widget build(BuildContext context) {
     final user = ref.watch(authUserProvider).value;
     final profile = ref.watch(profileProvider).value;
+    // A parent-managed phone can't sign out or delete its account: that would end the parent's control.
+    final managedBy = ref.watch(configProvider).value?.managedBy;
 
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       const SectionTitle('Account'),
@@ -54,17 +57,25 @@ class _AccountSectionState extends ConsumerState<AccountSection> {
               trailing: const Icon(Icons.edit_rounded),
               onTap: () => _editProfile(profile),
             ),
-            ListTile(
-              leading: const Icon(Icons.logout_rounded),
-              title: const Text('Sign out'),
-              onTap: _signOut,
-            ),
-            ListTile(
-              leading: const Icon(Icons.person_remove_rounded, color: BB.coral),
-              title: const Text('Delete account', style: TextStyle(color: BB.coral, fontWeight: FontWeight.w700)),
-              subtitle: const Text('Deletes your online account and backup. Counts on this phone stay.'),
-              onTap: _deleteAccount,
-            ),
+            if (managedBy != null)
+              ListTile(
+                leading: const Icon(Icons.lock_outline_rounded),
+                title: const Text('Sign out and delete account are off'),
+                subtitle: Text('This phone is managed by $managedBy. Only $managedBy can stop that, from their phone.'),
+              )
+            else ...[
+              ListTile(
+                leading: const Icon(Icons.logout_rounded),
+                title: const Text('Sign out'),
+                onTap: _signOut,
+              ),
+              ListTile(
+                leading: const Icon(Icons.person_remove_rounded, color: BB.coral),
+                title: const Text('Delete account', style: TextStyle(color: BB.coral, fontWeight: FontWeight.w700)),
+                subtitle: const Text('Deletes your online account and backup. Counts on this phone stay.'),
+                onTap: _deleteAccount,
+              ),
+            ],
           ],
         ]),
       ),
@@ -163,6 +174,8 @@ class _AccountSectionState extends ConsumerState<AccountSection> {
     final repo = ref.read(squadsRepoProvider);
     final deleted = await _withSpinner('Deleting your account…', () async {
       try {
+        // Phones this account manages are freed first, so none stays locked to a parent who no longer exists.
+        await ref.read(parentControlRepoProvider).unlinkAll();
         await repo.deleteAccount();
         // The account is gone, so its data goes from this phone too.
         await bridge.deleteAllData();

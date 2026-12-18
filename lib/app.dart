@@ -8,6 +8,10 @@ import 'core/nudges.dart';
 import 'core/providers.dart';
 import 'core/squads.dart';
 import 'core/startup.dart';
+import 'features/parent/add_device_screen.dart';
+import 'features/parent/managed_device_screen.dart';
+import 'features/parent/pair_code_screen.dart';
+import 'features/parent/parent_control_screen.dart';
 import 'features/badges/badges_screen.dart';
 import 'features/doctor/doctor_screen.dart';
 import 'features/game/game_screen.dart';
@@ -40,6 +44,10 @@ final _router = GoRouter(
     GoRoute(path: '/doctor', builder: (_, _) => const DoctorScreen()),
     GoRoute(path: '/pro', builder: (_, _) => const PaywallScreen()),
     GoRoute(path: '/badges', builder: (_, _) => const BadgesScreen()),
+    GoRoute(path: '/parent', builder: (_, _) => const ParentControlScreen()),
+    GoRoute(path: '/parent/add', builder: (_, _) => const AddDeviceScreen()),
+    GoRoute(path: '/parent/pair', builder: (_, _) => const PairCodeScreen()),
+    GoRoute(path: '/parent/device/:uid', builder: (_, state) => ManagedDeviceScreen(childUid: state.pathParameters['uid']!)),
     GoRoute(path: '/game', builder: (_, state) => GameScreen(fromLock: state.uri.queryParameters['from'] == 'lock')),
     GoRoute(path: '/squads/:id', builder: (_, state) => SquadDetailScreen(squadId: state.pathParameters['id']!)),
     StatefulShellRoute.indexedStack(

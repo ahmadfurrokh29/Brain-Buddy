@@ -23,6 +23,7 @@ import com.brainbean.app.core.CloudBackup
 import com.brainbean.app.core.Config
 import com.brainbean.app.core.CountBus
 import com.brainbean.app.core.Db
+import com.brainbean.app.core.ManagedSync
 import com.brainbean.app.core.SquadSync
 import com.brainbean.app.core.TargetApps
 import com.brainbean.app.service.ReelCounterService
@@ -39,6 +40,7 @@ class NativeBridge(private val activity: Activity, messenger: BinaryMessenger) {
     private val db = Db.get(activity)
 
     init {
+        ManagedSync.start(activity)
         MethodChannel(messenger, "brain_buddy/native").setMethodCallHandler { call, result ->
             // Answers once the upload has finished, so signing out never clears counts that aren't in the cloud yet.
             if (call.method == "backupAndWait") {
@@ -66,6 +68,16 @@ class NativeBridge(private val activity: Activity, messenger: BinaryMessenger) {
     }
 
     private fun handle(call: MethodCall): Any? = when (call.method) {
+        // Parent control: the app saw this phone's link before the counter did (e.g. right after approving).
+        "applyManaged" -> {
+            val parentUid = call.argument<String>("parentUid")
+            if (parentUid.isNullOrEmpty()) config.clearManaged()
+            else ManagedSync.apply(activity, parentUid, call.argument<String>("parentName") ?: "Parent", call.argument<Map<*, *>>("config"))
+            ManagedSync.report(activity, force = true)
+            config.toMap()
+        }
+        // The settings a parent's phone starts from when it links this phone.
+        "parentSettings" -> config.parentMap()
         "takeRoute" -> MainActivity.pendingRoute.also { MainActivity.pendingRoute = null }
         "vibrate" -> {
             vibrate(call.argument<String>("kind") ?: "tick")

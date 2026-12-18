@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/models.dart';
-import '../../core/providers.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
+import 'limits_editor.dart';
 
 /// Hourly limit, under the daily budget: at most N reels in any 60 minutes, so the whole day's reels
 /// can't go in one sitting. During a lock it can only get stricter (the native side enforces this too).
@@ -14,7 +14,7 @@ class HourlyLimitCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final cfg = ref.read(configProvider.notifier);
+    final cfg = ref.read(limitsEditorProvider);
     final locked = c.isLocked;
     final on = c.hourlyEnabled;
     final perHour = c.hourlyPerHour;
@@ -29,9 +29,8 @@ class HourlyLimitCard extends ConsumerWidget {
           value: on,
           // Turning it off would loosen the rules during a lock.
           onChanged: locked && on ? null : (v) => cfg.set({'hourlyEnabled': v}),
-          title: const Row(children: [
+          title: const Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
             Text('Hourly limit', style: TextStyle(fontWeight: FontWeight.w800)),
-            SizedBox(width: 8),
             ProTag(),
           ]),
           subtitle: const Text('Stops you from using your whole limit in one go.'),

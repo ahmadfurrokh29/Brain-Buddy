@@ -1,0 +1,133 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../core/parent_control.dart';
+import '../../theme/app_theme.dart';
+import '../../widgets/common.dart';
+
+/// Settings → Parent control. On a parent's phone: the phones it manages and "Add a phone". On a child's
+/// phone: "Let a parent manage this phone", or who manages it.
+class ParentControlScreen extends ConsumerWidget {
+  const ParentControlScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final link = ref.watch(myLinkProvider).value;
+    final devices = ref.watch(myDevicesProvider);
+    final t = Theme.of(context).textTheme;
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Parent control')),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
+        children: [
+          if (link != null)
+            _ManagedHere(parent: link.parentName)
+          else ...[
+            Text(
+              "Set a child's reel limits from your phone. Their Limits screen is locked, so only you can change it.",
+              style: t.bodyMedium?.copyWith(color: context.muted),
+            ),
+            const SectionTitle('Phones you manage', trailing: ProTag()),
+            devices.when(
+              loading: () => const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator())),
+              error: (e, _) => BBCard(child: Text('Could not load your phones. Check your internet.', style: TextStyle(color: context.muted))),
+              data: (list) => Column(children: [
+                for (final d in list) _DeviceTile(device: d),
+                if (list.isEmpty)
+                  BBCard(
+                    child: Text("No phones yet. Add your child's phone with the code it shows.", style: TextStyle(color: context.muted)),
+                  ),
+              ]),
+            ),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: () => context.push('/parent/add'),
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('Add a phone'),
+            ),
+            const SectionTitle("Is this your child's phone?"),
+            BBCard(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Text(
+                  "Show a code here and scan it with the parent's phone. You'll be asked to confirm before anything changes.",
+                  style: TextStyle(color: context.muted),
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: () => context.push('/parent/pair'),
+                  icon: const Icon(Icons.qr_code_2_rounded),
+                  label: const Text('Let a parent manage this phone'),
+                ),
+              ]),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _ManagedHere extends StatelessWidget {
+  final String parent;
+  const _ManagedHere({required this.parent});
+
+  @override
+  Widget build(BuildContext context) {
+    return BBCard(
+      color: BB.mint.withValues(alpha: 0.15),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          const Icon(Icons.family_restroom_rounded, color: BB.mintDark, size: 32),
+          const SizedBox(width: 12),
+          Expanded(child: Text('Managed by $parent', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800))),
+        ]),
+        const SizedBox(height: 10),
+        Text(
+          "$parent sets this phone's reel limits, lock style and schedules, and sees how many reels you watch each day "
+          '(only the number). Tracking can\'t be paused and you can\'t sign out. Only $parent can stop this, from their phone.',
+        ),
+      ]),
+    );
+  }
+}
+
+class _DeviceTile extends StatelessWidget {
+  final LinkedDevice device;
+  const _DeviceTile({required this.device});
+
+  @override
+  Widget build(BuildContext context) {
+    final seen = device.seenAt;
+    final c = device.limits;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: BBCard(
+        onTap: () => context.push('/parent/device/${device.childUid}'),
+        child: Row(children: [
+          const CircleAvatar(backgroundColor: BB.mintLight, child: Icon(Icons.smartphone_rounded, color: BB.mintDark)),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(device.deviceName, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+              Text('Today: ${device.todayWatched} of ${c.budget} reels', style: TextStyle(color: context.muted)),
+              Text(seen == null ? 'Not reported yet' : 'Last update ${lastSeenText(seen)}',
+                  style: TextStyle(color: context.muted, fontSize: 12)),
+            ]),
+          ),
+          const Icon(Icons.chevron_right_rounded),
+        ]),
+      ),
+    );
+  }
+}
+
+/// "just now", "5 min ago", "3 h ago", "2 days ago".
+String lastSeenText(DateTime t) {
+  final d = DateTime.now().difference(t);
+  if (d.inMinutes < 2) return 'just now';
+  if (d.inMinutes < 60) return '${d.inMinutes} min ago';
+  if (d.inHours < 24) return '${d.inHours} h ago';
+  return d.inDays == 1 ? '1 day ago' : '${d.inDays} days ago';
+}

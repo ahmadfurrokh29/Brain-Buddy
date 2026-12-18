@@ -15,6 +15,18 @@ class NativeBridge {
   Future<AppConfig> setConfig(Map<String, Object?> values) async =>
       AppConfig.fromMap((await _method.invokeMethod<Map>('setConfig', values))!);
 
+  /// Parent control: this phone is managed by [parentUid] with these settings, or no longer managed (null).
+  Future<AppConfig> applyManaged(String? parentUid, {String? parentName, Map<String, Object?>? config}) async =>
+      AppConfig.fromMap((await _method.invokeMethod<Map>('applyManaged', {
+        'parentUid': parentUid,
+        'parentName': parentName,
+        'config': config,
+      }))!);
+
+  /// The settings a parent's phone starts from when it links this phone.
+  Future<Map<String, Object?>> parentSettings() async =>
+      Map<String, Object?>.from((await _method.invokeMethod<Map>('parentSettings'))!);
+
   /// Settings update without reading the result (used by the Squads code).
   Future<void> setConfigRaw(Map<String, Object?> values) => _method.invokeMethod('setConfig', values);
 

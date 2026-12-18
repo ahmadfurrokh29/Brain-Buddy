@@ -173,7 +173,9 @@ class BBDropdown<T> extends StatelessWidget {
   final T value;
   final List<T> options;
   final String Function(T) label;
-  final ValueChanged<T> onChanged;
+
+  /// null shows the dropdown greyed out.
+  final ValueChanged<T>? onChanged;
 
   const BBDropdown({super.key, required this.value, required this.options, required this.label, required this.onChanged});
 
@@ -189,9 +191,11 @@ class BBDropdown<T> extends StatelessWidget {
           elevation: 4,
           icon: const Icon(Icons.keyboard_arrow_down_rounded, color: BB.mint),
           items: options.map((o) => DropdownMenuItem(value: o, child: Text(label(o)))).toList(),
-          onChanged: (v) {
-            if (v != null) onChanged(v);
-          },
+          onChanged: onChanged == null
+              ? null
+              : (v) {
+                  if (v != null) onChanged!(v);
+                },
         ),
       ),
     );

@@ -1,0 +1,269 @@
+import 'dart:math';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'models.dart';
+import 'native_bridge.dart';
+import 'providers.dart';
+import 'squads.dart';
+
+/// How long a pairing code shown on the child's phone works.
+const kPairCodeMinutes = 10;
+
+/// A pairing code: the child's phone shows it, a parent's phone claims it, the child approves.
+/// Stored at pairCodes/{code}.
+class PairCode {
+  final String code;
+  final String childUid;
+  final String childName;
+  final DateTime expiresAt;
+  final String? parentUid;
+  final String? parentName;
+
+  /// null while waiting, then "approved" or "declined".
+  final String? status;
+
+  const PairCode({
+    required this.code,
+    required this.childUid,
+    required this.childName,
+    required this.expiresAt,
+    this.parentUid,
+    this.parentName,
+    this.status,
+  });
+
+  factory PairCode.fromDoc(DocumentSnapshot<Map<String, dynamic>> d) {
+    final m = d.data()!;
+    return PairCode(
+      code: d.id,
+      childUid: m['childUid'] as String,
+      childName: m['childName'] as String? ?? 'Child',
+      expiresAt: (m['expiresAt'] as Timestamp).toDate(),
+      parentUid: m['parentUid'] as String?,
+      parentName: m['parentName'] as String?,
+      status: m['status'] as String?,
+    );
+  }
+
+  bool get expired => DateTime.now().isAfter(expiresAt);
+}
+
+/// A phone managed by a parent. Stored at links/{childUid}: the parent writes [config] and [deviceName],
+/// the child's phone writes [today] (its reel total, nothing else).
+class LinkedDevice {
+  final String childUid;
+  final String parentUid;
+  final String parentName;
+  final String childName;
+  final String deviceName;
+  final Map<String, Object?> config;
+  final int today;
+  final String todayDay;
+  final DateTime? seenAt;
+
+  const LinkedDevice({
+    required this.childUid,
+    required this.parentUid,
+    required this.parentName,
+    required this.childName,
+    required this.deviceName,
+    required this.config,
+    required this.today,
+    required this.todayDay,
+    required this.seenAt,
+  });
+
+  factory LinkedDevice.fromDoc(DocumentSnapshot<Map<String, dynamic>> d) {
+    final m = d.data()!;
+    return LinkedDevice(
+      childUid: d.id,
+      parentUid: m['parentUid'] as String? ?? '',
+      parentName: m['parentName'] as String? ?? 'Parent',
+      childName: m['childName'] as String? ?? 'Child',
+      deviceName: m['deviceName'] as String? ?? 'Phone',
+      config: Map<String, Object?>.from(m['config'] as Map? ?? const {}),
+      today: (m['today'] as num?)?.toInt() ?? 0,
+      todayDay: m['todayDay'] as String? ?? '',
+      seenAt: (m['seenAt'] as Timestamp?)?.toDate(),
+    );
+  }
+
+  /// The child's limits, as the parent's Limits screen shows them.
+  AppConfig get limits => AppConfig.fromMap(config);
+
+  /// Reels watched today on the child's phone (0 if it hasn't reported yet today).
+  int get todayWatched => todayDay == dayKeyOf(DateTime.now()) ? today : 0;
+}
+
+String dayKeyOf(DateTime d) =>
+    '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+class ParentControlException implements Exception {
+  final String message;
+  const ParentControlException(this.message);
+  @override
+  String toString() => message;
+}
+
+class ParentControlRepo {
+  final FirebaseAuth auth;
+  final FirebaseFirestore db;
+  final NativeBridge bridge;
+  final SquadsRepo squads;
+  ParentControlRepo(this.auth, this.db, this.bridge, this.squads);
+
+  String get _uid => auth.currentUser!.uid;
+  CollectionReference<Map<String, dynamic>> get _codes => db.collection('pairCodes');
+  CollectionReference<Map<String, dynamic>> get _links => db.collection('links');
+
+  /// The nickname, or the Google first name.
+  Future<String> myName() async {
+    final p = await squads.profile();
+    final name = p?.name ?? squads.suggestedNickname();
+    return name.isEmpty ? 'Someone' : name;
+  }
+
+  // ------------------------------------------------------------ child's phone
+
+  /// Makes a new code for this phone. Codes are random; a taken one is tried again.
+  Future<String> createCode() async {
+    final name = await myName();
+    final rnd = Random.secure();
+    for (var i = 0; i < 6; i++) {
+      final code = (100000 + rnd.nextInt(900000)).toString();
+      try {
+        await _codes.doc(code).set({
+          'childUid': _uid,
+          'childName': name,
+          'expiresAt': Timestamp.fromDate(DateTime.now().add(const Duration(minutes: kPairCodeMinutes))),
+        });
+        return code;
+      } on FirebaseException catch (e) {
+        if (e.code != 'permission-denied') rethrow; // taken by someone else: try another
+      }
+    }
+    throw const ParentControlException('Could not make a code. Please try again.');
+  }
+
+  Stream<PairCode?> watchCode(String code) =>
+      _codes.doc(code).snapshots().map((d) => d.exists ? PairCode.fromDoc(d) : null);
+
+  /// The child says yes: the link starts with this phone's current settings, which the parent can then change.
+  Future<void> approve(PairCode c) async {
+    final settings = await bridge.parentSettings();
+    final name = c.childName;
+    final batch = db.batch()
+      ..set(_links.doc(_uid), {
+        'childUid': _uid,
+        'parentUid': c.parentUid,
+        'parentName': c.parentName ?? 'Parent',
+        'childName': name,
+        'deviceName': "$name's phone",
+        'config': settings,
+        'code': c.code,
+        'createdAt': FieldValue.serverTimestamp(),
+      })
+      ..update(_codes.doc(c.code), {'status': 'approved'});
+    await batch.commit();
+    await bridge.applyManaged(c.parentUid, parentName: c.parentName, config: settings);
+  }
+
+  Future<void> decline(String code) => _codes.doc(code).update({'status': 'declined'});
+
+  /// The child closed the code screen before anyone used it.
+  Future<void> cancelCode(String code) async {
+    try {
+      await _codes.doc(code).delete();
+    } catch (_) {}
+  }
+
+  /// This phone's link, if a parent manages it. A "not linked" answer only from the server counts, so an
+  /// empty cache when offline never unmanages the phone.
+  Stream<LinkedDevice?> myLink() {
+    final u = auth.currentUser;
+    if (u == null) return Stream.value(null);
+    return _links
+        .doc(u.uid)
+        .snapshots()
+        .where((d) => d.exists || !d.metadata.isFromCache)
+        .map((d) => d.exists ? LinkedDevice.fromDoc(d) : null);
+  }
+
+  // ------------------------------------------------------------ parent's phone
+
+  /// Finds a code typed or scanned on the parent's phone.
+  Future<PairCode> lookUp(String raw) async {
+    final code = raw.replaceAll(RegExp(r'\D'), '');
+    if (code.length != 6) throw const ParentControlException('The code has 6 digits.');
+    final DocumentSnapshot<Map<String, dynamic>> d;
+    try {
+      d = await _codes.doc(code).get();
+    } on FirebaseException {
+      throw const ParentControlException('Could not check the code. Check your internet and try again.');
+    }
+    if (!d.exists) throw const ParentControlException('No phone is showing this code. Check the number and try again.');
+    final c = PairCode.fromDoc(d);
+    if (c.childUid == _uid) throw const ParentControlException("That's this phone's own code.");
+    if (c.expired) throw const ParentControlException('This code has expired. Make a new one on the other phone.');
+    if (c.parentUid != null) throw const ParentControlException('This code was already used. Make a new one on the other phone.');
+    return c;
+  }
+
+  /// The parent asks to manage the phone; the child's phone then asks for approval.
+  Future<void> claim(PairCode c) async =>
+      _codes.doc(c.code).update({'parentUid': _uid, 'parentName': await myName()});
+
+  Stream<List<LinkedDevice>> myDevices() {
+    final u = auth.currentUser;
+    if (u == null) return Stream.value(const []);
+    return _links.where('parentUid', isEqualTo: u.uid).snapshots().map(
+          (q) => q.docs.map(LinkedDevice.fromDoc).toList()..sort((a, b) => a.deviceName.compareTo(b.deviceName)),
+        );
+  }
+
+  Stream<LinkedDevice?> device(String childUid) =>
+      _links.doc(childUid).snapshots().map((d) => d.exists ? LinkedDevice.fromDoc(d) : null);
+
+  /// Changes the child's limits; their phone applies them within seconds.
+  Future<void> setChildConfig(String childUid, Map<String, Object?> values) => _links.doc(childUid).update({
+        for (final e in values.entries) 'config.${e.key}': e.value,
+        'configAt': FieldValue.serverTimestamp(),
+      });
+
+  Future<void> rename(String childUid, String name) => _links.doc(childUid).update({'deviceName': name});
+
+  /// Stops managing the phone. Its rules stay, but the child can change them again.
+  Future<void> unlink(String childUid) => _links.doc(childUid).delete();
+
+  /// Before deleting the parent's account: free every phone it manages, so none stays locked to nobody.
+  Future<void> unlinkAll() async {
+    final u = auth.currentUser;
+    if (u == null) return;
+    final q = await _links.where('parentUid', isEqualTo: u.uid).get();
+    for (final d in q.docs) {
+      await d.reference.delete();
+    }
+  }
+}
+
+final parentControlRepoProvider = Provider<ParentControlRepo>(
+  (ref) => ParentControlRepo(FirebaseAuth.instance, FirebaseFirestore.instance, ref.watch(bridgeProvider), ref.watch(squadsRepoProvider)),
+);
+
+/// This phone's link, if a parent manages it.
+final myLinkProvider = StreamProvider<LinkedDevice?>((ref) {
+  ref.watch(authUserProvider);
+  return ref.watch(parentControlRepoProvider).myLink();
+});
+
+/// Phones this user manages.
+final myDevicesProvider = StreamProvider<List<LinkedDevice>>((ref) {
+  ref.watch(authUserProvider);
+  return ref.watch(parentControlRepoProvider).myDevices();
+});
+
+final linkedDeviceProvider =
+    StreamProvider.family<LinkedDevice?, String>((ref, childUid) => ref.watch(parentControlRepoProvider).device(childUid));

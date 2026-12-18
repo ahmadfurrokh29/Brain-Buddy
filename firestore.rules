@@ -1,7 +1,8 @@
 rules_version = '2';
 
 // Brain Buddy Firestore rules.
-// Only Squads live online: nicknames, avatars and weekly reel counts. Nothing about which reels or apps.
+// Online: Squads (nicknames, avatars, reel counts), cloud backup, and parent control (limits and daily totals).
+// Nothing about which reels were watched.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -94,6 +95,67 @@ service cloud.firestore {
 
         allow delete: if signedIn() && (request.auth.uid == uid || squad(squadId).ownerUid == request.auth.uid);
       }
+    }
+
+    // ---------------------------------------------------------------- parent control
+
+    // Pairing code shown on a child's phone for 10 minutes. A parent's phone looks it up by its number and
+    // claims it once; the child then approves or declines on their phone. Codes can't be listed.
+    match /pairCodes/{code} {
+      allow get: if signedIn();
+
+      allow create: if signedIn() && code.matches('[0-9]{6}')
+        && request.resource.data.keys().hasOnly(['childUid', 'childName', 'expiresAt'])
+        && request.resource.data.childUid == request.auth.uid
+        && request.resource.data.childName is string && request.resource.data.childName.size() <= 40
+        && request.resource.data.expiresAt is timestamp
+        && request.resource.data.expiresAt <= request.time + duration.value(11, 'm');
+
+      // The parent's claim: only once, before it expires, and not on their own code.
+      allow update: if signedIn()
+        && ((!('parentUid' in resource.data)
+              && request.time < resource.data.expiresAt
+              && resource.data.childUid != request.auth.uid
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['parentUid', 'parentName'])
+              && request.resource.data.parentUid == request.auth.uid
+              && request.resource.data.parentName is string && request.resource.data.parentName.size() <= 40)
+          // The child's answer.
+          || (resource.data.childUid == request.auth.uid
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+              && request.resource.data.status in ['approved', 'declined']));
+
+      allow delete: if signedIn() && resource.data.childUid == request.auth.uid;
+    }
+
+    // links/{childUid}: a parent manages this child's phone. Only the two of them can read it.
+    match /links/{childUid} {
+      function code(c) {
+        return get(/databases/$(database)/documents/pairCodes/$(c)).data;
+      }
+
+      allow read: if signedIn() && (request.auth.uid == childUid || resource.data.parentUid == request.auth.uid);
+
+      // Only the child creates it, by approving a code that this parent claimed.
+      allow create: if signedIn() && request.auth.uid == childUid
+        && request.resource.data.keys().hasOnly(['childUid', 'parentUid', 'parentName', 'childName', 'deviceName',
+                                                 'config', 'code', 'createdAt'])
+        && request.resource.data.childUid == childUid
+        && request.resource.data.config is map
+        && code(request.resource.data.code).childUid == childUid
+        && code(request.resource.data.code).parentUid == request.resource.data.parentUid;
+
+      // The parent changes the limits and the phone's name; the child's phone reports only its reel total.
+      allow update: if signedIn() && (
+        (resource.data.parentUid == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['config', 'deviceName', 'configAt'])
+          && request.resource.data.config is map
+          && request.resource.data.deviceName is string && request.resource.data.deviceName.size() <= 40)
+        || (request.auth.uid == childUid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['today', 'todayDay', 'seenAt'])
+          && request.resource.data.today is int && request.resource.data.today >= 0));
+
+      // Only the parent can stop managing the phone.
+      allow delete: if signedIn() && resource.data.parentUid == request.auth.uid;
     }
 
     // Anti-cheat: counts are whole numbers, and within the same week the count never goes down.

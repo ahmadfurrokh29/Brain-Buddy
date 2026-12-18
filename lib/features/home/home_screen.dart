@@ -152,7 +152,8 @@ class HomeScreen extends ConsumerWidget {
                   ),
                 ),
               const SizedBox(height: 16),
-              _PauseButton(config: c),
+              // A parent-managed phone can't pause tracking.
+              if (!c.isManaged) _PauseButton(config: c),
             ],
           ),
         ),

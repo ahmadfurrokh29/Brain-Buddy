@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/models.dart';
-import '../../core/providers.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
+import 'limits_editor.dart';
 
 const _dayLetters = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
@@ -27,7 +27,7 @@ class SchedulesSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final cfg = ref.read(configProvider.notifier);
+    final cfg = ref.read(limitsEditorProvider);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       SectionTitle('Schedules', trailing: const ProTag()),
       Text('Reels are blocked automatically at these times, like a Hard lock.',
@@ -72,7 +72,7 @@ class SchedulesSection extends ConsumerWidget {
     } else {
       list[list.indexWhere((s) => s.id == existing.id)] = result.schedule!;
     }
-    await ref.read(configProvider.notifier).setSchedules(list);
+    await ref.read(limitsEditorProvider).setSchedules(list);
   }
 }
 

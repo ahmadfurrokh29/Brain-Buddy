@@ -5,6 +5,7 @@ import '../../core/models.dart';
 import '../../core/providers.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
+import 'limits_editor.dart';
 import 'app_budgets.dart';
 import 'earn_reels.dart';
 import 'hourly_limit.dart';
@@ -21,25 +22,29 @@ class LimitsScreen extends ConsumerWidget {
       body: config.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(child: Text('$e')),
-        data: (c) => _LimitsBody(c: c),
+        data: (c) => LimitsBody(c: c, readOnly: c.isManaged, header: c.isManaged ? ManagedBanner(parent: c.managedBy!) : null),
       ),
     );
   }
 }
 
-class _LimitsBody extends ConsumerWidget {
+/// The Limits screen's content. Also used on a parent's phone to edit a child's limits ([limitsEditorProvider]
+/// overridden), and read-only on a child's phone that a parent manages.
+class LimitsBody extends ConsumerWidget {
   final AppConfig c;
-  const _LimitsBody({required this.c});
+  final bool readOnly;
+  final Widget? header;
+  const LimitsBody({super.key, required this.c, this.readOnly = false, this.header});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = Theme.of(context).textTheme;
-    final cfg = ref.read(configProvider.notifier);
+    final cfg = ref.read(limitsEditorProvider);
+    // No extra reels on a managed phone, so options about them are left out when editing or viewing one.
+    final managed = cfg.remote || c.isManaged;
     final locked = c.isLocked;
     final scheduleName = c.schedules.where((s) => s.id == c.activeScheduleId).firstOrNull?.name;
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-      children: [
+    final items = <Widget>[
         if (locked) ...[
           _HardLockBanner(
             what: scheduleName ?? 'Hard lock',
@@ -81,12 +86,16 @@ class _LimitsBody extends ConsumerWidget {
         const SizedBox(height: 10),
         _LockCard(
           title: 'Gentle',
-          body: 'A calm breathing break. Then close the app or allow 5 more reels.',
+          body: managed
+              ? 'A calm breathing break, then reels stay locked for the rest of the day.'
+              : 'A calm breathing break. Then close the app or allow 5 more reels.',
           icon: Icons.spa_rounded,
           selected: c.lockMode == 'gentle',
           enabled: !locked,
           onTap: () => cfg.set({'lockMode': 'gentle'}),
         ),
+        // Firm is about typing a reason for 5 more reels, which a managed phone doesn't offer.
+        if (!managed)
         _LockCard(
           title: 'Firm',
           body: 'Wait 60 seconds, then type why you want more reels to unlock 5.',
@@ -103,7 +112,7 @@ class _LimitsBody extends ConsumerWidget {
           selected: c.lockMode == 'hard',
           pro: true,
           onTap: () => cfg.set({'lockMode': 'hard'}),
-          child: c.lockMode == 'hard' ? _HardOptions(c: c, locked: locked) : null,
+          child: c.lockMode == 'hard' ? _HardOptions(c: c, locked: locked, emergency: !managed) : null,
         ),
         SchedulesSection(c: c),
         AppBudgetsSection(c: c),
@@ -140,7 +149,45 @@ class _LimitsBody extends ConsumerWidget {
             SwitchListTile(value: c.warn100, onChanged: (v) => cfg.set({'warn100': v}), title: const Text('When budget is reached')),
           ]),
         ),
+    ];
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+      children: [
+        ?header,
+        if (readOnly)
+          // Everything stays visible, so the child knows the rules, but nothing can be changed.
+          IgnorePointer(
+            child: Opacity(opacity: 0.55, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: items)),
+          )
+        else
+          ...items,
       ],
+    );
+  }
+}
+
+/// Shown on a phone a parent manages (Limits and Settings).
+class ManagedBanner extends StatelessWidget {
+  final String parent;
+  const ManagedBanner({super.key, required this.parent});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: BBCard(
+        color: BB.mint.withValues(alpha: 0.15),
+        child: Row(children: [
+          const Icon(Icons.family_restroom_rounded, color: BB.mintDark, size: 30),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              "Managed by $parent. Your limits are set from $parent's phone.",
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+          ),
+        ]),
+      ),
     );
   }
 }
@@ -174,11 +221,14 @@ class _HardLockBanner extends StatelessWidget {
 class _HardOptions extends ConsumerWidget {
   final AppConfig c;
   final bool locked;
-  const _HardOptions({required this.c, required this.locked});
+
+  /// Emergency unlocks don't exist on a parent-managed phone.
+  final bool emergency;
+  const _HardOptions({required this.c, required this.locked, this.emergency = true});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final cfg = ref.read(configProvider.notifier);
+    final cfg = ref.read(limitsEditorProvider);
     return Column(children: [
       const Divider(height: 20),
       Row(children: [
@@ -194,6 +244,7 @@ class _HardOptions extends ConsumerWidget {
           onChanged: locked ? null : (v) => cfg.set({'hardDuration': v}),
         ),
       ]),
+      if (emergency)
       Row(children: [
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

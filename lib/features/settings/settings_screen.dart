@@ -13,6 +13,7 @@ import '../../core/providers.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 import '../home/home_screen.dart' show showPauseSheet;
+import '../limits/limits_screen.dart' show ManagedBanner;
 import 'account_section.dart';
 import '../onboarding/setup_apps_screen.dart' show AppBadge;
 
@@ -41,47 +42,54 @@ class _SettingsBody extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final cfg = ref.read(configProvider.notifier);
     final themeMode = ref.watch(themeModeProvider);
+    // On a phone a parent manages, what gets counted can't be changed or paused.
+    final managed = c.isManaged;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
       children: [
+        if (managed) ...[const SizedBox(height: 8), ManagedBanner(parent: c.managedBy!)],
         const SectionTitle('Tracking'),
         _Group(children: [
           ListTile(
             leading: const Icon(Icons.apps_rounded),
             title: const Text('Apps to track'),
             trailing: const Icon(Icons.chevron_right_rounded),
+            enabled: !managed,
             onTap: () => _pickApps(context, ref, c),
           ),
           ListTile(
+            enabled: !managed,
             leading: const Icon(Icons.timer_outlined),
             title: const Text('Watch time to count'),
-            trailing: BBDropdown<int>(value: c.dwellSec.clamp(1, 5), options: const [1, 2, 3, 4, 5], label: (v) => '$v sec', onChanged: (v) => cfg.set({'dwellSec': v})),
+            trailing: BBDropdown<int>(value: c.dwellSec.clamp(1, 5), options: const [1, 2, 3, 4, 5], label: (v) => '$v sec', onChanged: managed ? null : (v) => cfg.set({'dwellSec': v})),
           ),
           SwitchListTile(
             secondary: const Icon(Icons.fast_forward_rounded),
             value: c.showSkimmed,
-            onChanged: (v) => cfg.set({'showSkimmed': v}),
+            onChanged: managed ? null : (v) => cfg.set({'showSkimmed': v}),
             title: const Text('Show skimmed reels'),
           ),
           SwitchListTile(
             secondary: const Icon(Icons.campaign_outlined),
             value: c.ignoreAds,
-            onChanged: (v) => cfg.set({'ignoreAds': v}),
+            onChanged: managed ? null : (v) => cfg.set({'ignoreAds': v}),
             title: const Text('Ignore ads'),
             subtitle: const Text('Sponsored reels are not counted'),
           ),
           ListTile(
+            enabled: !managed,
             leading: const Icon(Icons.wb_twilight_rounded),
             title: const Text('New day starts at'),
             trailing: BBDropdown<int>(
               value: c.dayStartHour,
               options: const [0, 2, 4, 6],
               label: (v) => v == 0 ? '12 am' : '$v am',
-              onChanged: (v) => cfg.set({'dayStartHour': v}),
+              onChanged: managed ? null : (v) => cfg.set({'dayStartHour': v}),
             ),
           ),
           ListTile(
+            enabled: !managed,
             leading: const Icon(Icons.pause_circle_outline_rounded),
             title: Text(c.isPaused ? 'Tracking paused — tap to resume' : 'Pause tracking'),
             onTap: () => c.isPaused ? cfg.pause(0) : showPauseSheet(context, ref),
@@ -130,6 +138,16 @@ class _SettingsBody extends ConsumerWidget {
           ),
         ]),
         const AccountSection(),
+        const SectionTitle('Family'),
+        _Group(children: [
+          ListTile(
+            leading: const Icon(Icons.family_restroom_rounded, color: BB.mint),
+            title: const Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [Text('Parent control'), ProTag()]),
+            subtitle: Text(managed ? 'Managed by ${c.managedBy}' : "Manage a child's reel limits from your phone"),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => context.push('/parent'),
+          ),
+        ]),
         const SectionTitle('Subscription'),
         _Group(children: [
           ListTile(
@@ -245,6 +263,7 @@ class _SettingsBody extends ConsumerWidget {
             const Text('• Squads: your nickname, avatar and reel counts (this week and today) are shown to your squad. '
                 'Never which reels, apps or times.'),
             const Text('• Nudges: a push address, so squad friends can send you a nudge.'),
+            const Text('• Parent control: a parent who manages this phone sees its limits and today\'s reel total (only the number).'),
             const Text('• Crash reports (you can turn them off): technical details when the app crashes.'),
             const SizedBox(height: 16),
             const Text('Never collected', style: heading),
