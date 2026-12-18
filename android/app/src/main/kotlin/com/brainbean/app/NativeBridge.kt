@@ -72,8 +72,11 @@ class NativeBridge(private val activity: Activity, messenger: BinaryMessenger) {
         "applyManaged" -> {
             val parentUid = call.argument<String>("parentUid")
             if (parentUid.isNullOrEmpty()) config.clearManaged()
-            else ManagedSync.apply(activity, parentUid, call.argument<String>("parentName") ?: "Parent", call.argument<Map<*, *>>("config"))
-            ManagedSync.report(activity, force = true)
+            else {
+                val wasManaged = config.isManaged
+                ManagedSync.apply(activity, parentUid, call.argument<String>("parentName") ?: "Parent", call.argument<Map<*, *>>("config"))
+                if (!wasManaged) ManagedSync.report(activity, force = true)
+            }
             config.toMap()
         }
         // The settings a parent's phone starts from when it links this phone.

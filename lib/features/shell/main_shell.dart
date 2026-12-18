@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -39,17 +41,22 @@ class _MainShellState extends ConsumerState<MainShell> with SingleTickerProvider
     super.dispose();
   }
 
+  String? _lastLink;
+
   /// Parent control: a link seen here (e.g. right after approving, or a parent's change) is applied at once;
   /// the background counter does the same when the app is closed.
   Future<void> _syncLink(LinkedDevice? link) async {
     final bridge = ref.read(bridgeProvider);
+    // Only a real change (parent, name or settings) is applied: a new count report changes nothing here.
+    final key = link == null ? '' : '${link.parentUid}|${link.parentName}|${jsonEncode(link.config)}';
+    if (key == _lastLink) return;
+    _lastLink = key;
     if (link != null) {
       await bridge.applyManaged(link.parentUid, parentName: link.parentName, config: link.config);
     } else if (ref.read(configProvider).value?.isManaged == true) {
       await bridge.applyManaged(null);
-    } else {
-      return;
     }
+    // Also when the background counter got there first: the screens must show the new state.
     ref.invalidate(configProvider);
   }
 

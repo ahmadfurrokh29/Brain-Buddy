@@ -201,7 +201,8 @@ class ParentControlRepo {
     return _links
         .doc(u.uid)
         .snapshots()
-        .where((d) => d.exists || !d.metadata.isFromCache)
+        // Skips our own count reports (they change nothing here) and an empty offline cache.
+        .where((d) => !d.metadata.hasPendingWrites && (d.exists || !d.metadata.isFromCache))
         .map((d) => d.exists ? LinkedDevice.fromDoc(d) : null);
   }
 

@@ -47,6 +47,9 @@ object ManagedSync {
     }
 
     private fun onLink(context: Context, snap: DocumentSnapshot) {
+        // Our own report (today's count) comes back here as a change: nothing to apply, and reporting again
+        // would loop forever.
+        if (snap.metadata.hasPendingWrites()) return
         val config = Config(context)
         val parentUid = snap.getString("parentUid")
         if (!snap.exists() || parentUid.isNullOrEmpty()) {
@@ -58,8 +61,10 @@ object ManagedSync {
             }
             return
         }
+        val wasManaged = config.isManaged
         apply(context, parentUid, snap.getString("parentName") ?: "Parent", snap.get("config") as? Map<*, *>)
-        report(context, force = true)
+        // Report once when the link starts; after that only new reels report (at most once a minute).
+        if (!wasManaged) report(context, force = true)
     }
 
     /** Applies a parent's link and settings (from the listener above, or from the app when it sees them first). */

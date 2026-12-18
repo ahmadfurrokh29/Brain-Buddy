@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/parent_control.dart';
+import '../../core/providers.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 
@@ -13,7 +14,8 @@ class ParentControlScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final link = ref.watch(myLinkProvider).value;
+    // The phone's own settings decide, like Limits and Settings, so the screens always agree.
+    final managedBy = ref.watch(configProvider).value?.managedBy;
     final devices = ref.watch(myDevicesProvider);
     final t = Theme.of(context).textTheme;
 
@@ -22,8 +24,8 @@ class ParentControlScreen extends ConsumerWidget {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
         children: [
-          if (link != null)
-            _ManagedHere(parent: link.parentName)
+          if (managedBy != null)
+            _ManagedHere(parent: managedBy)
           else ...[
             Text(
               "Set a child's reel limits from your phone. Their Limits screen is locked, so only you can change it.",
