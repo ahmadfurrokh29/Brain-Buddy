@@ -1,8 +1,10 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/providers.dart';
+import '../../core/squads.dart';
 import '../../widgets/common.dart';
 import 'game_rules.dart';
 
@@ -110,8 +112,13 @@ class GameStatsNotifier extends Notifier<GameStats> {
   }
 
   Future<bool> recordRun(RunResult r) async {
+    final weekBefore = state.weekBestSeconds;
     final best = await _store.recordRun(r);
     refresh();
+    // A new best this week: the squads see it next to the reel counts.
+    if (state.weekBestSeconds > weekBefore) {
+      ref.read(squadsRepoProvider).reportGameBest(state.weekBestSeconds).catchError((Object e) => debugPrint('BrainBuddy game best: $e'));
+    }
     return best;
   }
 }

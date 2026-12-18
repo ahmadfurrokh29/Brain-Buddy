@@ -40,4 +40,13 @@ void main() {
     expect(w?.uid, 'b');
     expect(lastWeekWinner([_m('x')], '2026-10-12'), isNull);
   });
+
+  test('a game time only shows in the week it was played', () {
+    const m = SquadMember(
+      uid: 'a', name: 'A', avatar: '🙂', weekKey: '2026-12-14', weekWatched: 10, todayWatched: 1,
+      prevWeekKey: '', prevWeekWatched: 0, updatedAt: null, gameWeekKey: '2026-12-14', gameWeekBest: 172,
+    );
+    expect(m.gameBestIn('2026-12-14'), 172);
+    expect(m.gameBestIn('2026-12-21'), isNull);
+  });
 }

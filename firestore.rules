@@ -97,10 +97,18 @@ service cloud.firestore {
     }
 
     // Anti-cheat: counts are whole numbers, and within the same week the count never goes down.
+    // The week's best Scroll Stopper time is whole seconds, at most 30 minutes, and never goes down in a week.
     function validCounts() {
       let d = request.resource.data;
       return d.keys().hasOnly(['name', 'avatar', 'weekKey', 'weekWatched', 'todayWatched',
-                               'prevWeekKey', 'prevWeekWatched', 'updatedAt'])
+                               'prevWeekKey', 'prevWeekWatched', 'updatedAt', 'gameWeekKey', 'gameWeekBest'])
+        && (!('gameWeekBest' in d) || (d.gameWeekBest is int && d.gameWeekBest >= 0 && d.gameWeekBest <= 1800))
+        && (!('gameWeekKey' in d) || (d.gameWeekKey is string && d.gameWeekKey.size() == 10))
+        && (resource == null
+            || !('gameWeekBest' in resource.data)
+            || !('gameWeekKey' in d)
+            || resource.data.gameWeekKey != d.gameWeekKey
+            || d.gameWeekBest >= resource.data.gameWeekBest)
         && (!('weekWatched' in d) || (d.weekWatched is int && d.weekWatched >= 0 && d.weekWatched <= 20000))
         && (!('todayWatched' in d) || (d.todayWatched is int && d.todayWatched >= 0))
         && (resource == null

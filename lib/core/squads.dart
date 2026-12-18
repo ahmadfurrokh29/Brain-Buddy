@@ -4,9 +4,12 @@ import 'dart:math';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import '../features/game/game_store.dart';
 import 'native_bridge.dart';
 import 'nudges.dart';
 import 'providers.dart';
@@ -49,6 +52,10 @@ class SquadMember {
   final int prevWeekWatched;
   final DateTime? updatedAt;
 
+  /// Best Scroll Stopper time (whole seconds) in the week [gameWeekKey].
+  final String gameWeekKey;
+  final int gameWeekBest;
+
   const SquadMember({
     required this.uid,
     required this.name,
@@ -59,7 +66,12 @@ class SquadMember {
     required this.prevWeekKey,
     required this.prevWeekWatched,
     required this.updatedAt,
+    this.gameWeekKey = '',
+    this.gameWeekBest = 0,
   });
+
+  /// This member's best game time in [week], or null if they haven't played that week.
+  int? gameBestIn(String week) => gameWeekKey == week && gameWeekBest > 0 ? gameWeekBest : null;
 
   factory SquadMember.fromDoc(DocumentSnapshot<Map<String, dynamic>> d) {
     final m = d.data() ?? const {};
@@ -74,6 +86,8 @@ class SquadMember {
       prevWeekKey: m['prevWeekKey'] as String? ?? '',
       prevWeekWatched: n('prevWeekWatched'),
       updatedAt: (m['updatedAt'] as Timestamp?)?.toDate(),
+      gameWeekKey: m['gameWeekKey'] as String? ?? '',
+      gameWeekBest: n('gameWeekBest'),
     );
   }
 }
@@ -348,13 +362,37 @@ class SquadsRepo {
     } catch (_) {}
   }
 
-  /// Tells the background counter which squads to sync, and syncs now.
+  /// Tells the background counter which squads to sync, and syncs now. Also shares this week's best
+  /// game time, so a newly joined squad sees it straight away.
   Future<void> _afterChange() async {
     final uid = user?.uid;
     if (uid == null) return;
     final squads = await db.collection('squads').where('memberUids', arrayContains: uid).get();
     await bridge.setConfigRaw({'squadIds': squads.docs.map((d) => d.id).toList()});
     await bridge.syncSquads();
+    // Never lets a game-time problem break joining or syncing a squad.
+    try {
+      final game = GameStore(await SharedPreferences.getInstance()).read();
+      if (game.weekBestSeconds > 0) await _writeGameBest(squads.docs.map((d) => d.id), game.weekBestSeconds);
+    } catch (e) {
+      debugPrint('BrainBuddy game best: $e');
+    }
+  }
+
+  /// Shares a new best Scroll Stopper time for this week with every squad the user is in.
+  Future<void> reportGameBest(double seconds) async {
+    final uid = user?.uid;
+    if (uid == null || user!.isAnonymous) return;
+    final squads = await db.collection('squads').where('memberUids', arrayContains: uid).get();
+    await _writeGameBest(squads.docs.map((d) => d.id), seconds);
+  }
+
+  Future<void> _writeGameBest(Iterable<String> squadIds, double seconds) async {
+    final uid = user!.uid;
+    final data = {'gameWeekKey': weekKeyOf(DateTime.now()), 'gameWeekBest': seconds.floor().clamp(0, 1800)};
+    for (final id in squadIds) {
+      await db.collection('squads').doc(id).collection('members').doc(uid).set(data, SetOptions(merge: true));
+    }
   }
 
   /// Keeps the background counter's squad list right after sign-in or on another phone.

@@ -9,6 +9,7 @@ import '../../core/providers.dart';
 import '../../core/squads.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
+import '../game/game_rules.dart';
 
 /// One squad: weekly leaderboard (fewest reels wins), last week's winner, invite code.
 class SquadDetailScreen extends ConsumerStatefulWidget {
@@ -169,6 +170,7 @@ class _Board extends ConsumerWidget {
                 rank: i + 1,
                 m: ranked[i],
                 synced: ranked[i].weekKey == week,
+                gameBest: ranked[i].gameBestIn(week),
                 isMe: ranked[i].uid == myUid,
                 canRemove: squad.ownerUid == myUid && ranked[i].uid != myUid,
                 onRemove: () => ref.read(squadsRepoProvider).removeMember(squad, ranked[i].uid),
@@ -243,6 +245,9 @@ class _MemberRow extends StatelessWidget {
   final int rank;
   final SquadMember m;
   final bool synced;
+
+  /// Best Scroll Stopper time this week, in seconds.
+  final int? gameBest;
   final bool isMe;
   final bool canRemove;
   final VoidCallback onRemove;
@@ -252,6 +257,7 @@ class _MemberRow extends StatelessWidget {
     required this.rank,
     required this.m,
     required this.synced,
+    this.gameBest,
     required this.isMe,
     required this.canRemove,
     required this.onRemove,
@@ -276,7 +282,11 @@ class _MemberRow extends StatelessWidget {
       title: Text('${m.name}${isMe ? ' (you)' : ''}', style: TextStyle(fontWeight: isMe ? FontWeight.w900 : FontWeight.w700)),
       subtitle: Text(synced ? 'Today ${m.todayWatched} · $ago' : 'No reels counted this week yet'),
       trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-        Text(synced ? '${m.weekWatched}' : '–', style: Theme.of(context).textTheme.titleLarge),
+        Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
+          Text(synced ? '${m.weekWatched}' : '–', style: Theme.of(context).textTheme.titleLarge),
+          if (gameBest != null)
+            Text('🎮 ${GameRules.formatTime(gameBest!.toDouble())}', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: context.muted)),
+        ]),
         if (onNudge != null)
           IconButton(tooltip: 'Nudge ${m.name}', onPressed: onNudge, icon: const Text('👋', style: TextStyle(fontSize: 20))),
       ]),
