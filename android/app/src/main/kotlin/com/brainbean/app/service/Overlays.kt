@@ -244,9 +244,12 @@ class Overlays(private val ctx: Context) {
     // ---------------------------------------------------------------- lock screen (Gentle)
 
     /** Gentle lock: a breathing break, then "Close app" or "5 more reels". */
-    fun showGentleLock(watched: Int, budget: Int, appName: String? = null, onClose: () -> Unit, onMore: () -> Unit, onPlay: (() -> Unit)? = null) {
+    fun showGentleLock(
+        watched: Int, budget: Int, appName: String? = null, onClose: () -> Unit, onMore: () -> Unit, onPlay: (() -> Unit)? = null,
+        title: String = "Time for a brain break", message: String? = null,
+    ) {
         if (lock != null) return
-        val (root, actions) = lockScreen(Mood.MELTED, "Time for a brain break", limitMessage(watched, budget, appName), breathing = true)
+        val (root, actions) = lockScreen(Mood.MELTED, title, message ?: limitMessage(watched, budget, appName), breathing = true)
         actions.addView(button("Close app", primary = true) { hideLock(); onClose() })
         if (onPlay != null) actions.addView(playButton(onPlay).withTop(8))
         actions.addView(button("5 more reels", primary = false) { gentleReadyAt = 0; hideLock(); onMore() }.withTop(8))
@@ -271,9 +274,10 @@ class Overlays(private val ctx: Context) {
     fun showFirmLock(
         watched: Int, budget: Int, waitSec: Int, appName: String? = null,
         onClose: () -> Unit, onAskReason: () -> Unit, onPlay: (() -> Unit)? = null,
+        title: String = "Reel limit reached", message: String? = null,
     ) {
         if (lock != null) return
-        val parts = lockScreen(Mood.MELTED, "Reel limit reached", limitMessage(watched, budget, appName), breathing = true)
+        val parts = lockScreen(Mood.MELTED, title, message ?: limitMessage(watched, budget, appName), breathing = true)
         val (root, actions) = parts
         val countdown = text("", 15f, color = GREY)
         val ask = button("Write a reason for 5 more", primary = false) { hideLock(); onAskReason() }

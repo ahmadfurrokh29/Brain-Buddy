@@ -7,6 +7,7 @@ import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 import 'app_budgets.dart';
 import 'earn_reels.dart';
+import 'hourly_limit.dart';
 import 'schedules.dart';
 
 class LimitsScreen extends ConsumerWidget {
@@ -72,6 +73,8 @@ class _LimitsBody extends ConsumerWidget {
             ],
           ]),
         ),
+        const SizedBox(height: 12),
+        HourlyLimitCard(c: c),
         const SectionTitle('Lock style'),
         Text('What happens when you reach your budget. Only the reels part is locked: messages, stories and posts still work.',
             style: t.bodySmall?.copyWith(color: context.muted)),

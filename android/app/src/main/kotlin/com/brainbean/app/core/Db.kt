@@ -76,6 +76,12 @@ class Db private constructor(context: Context) :
         })
     }
 
+    /** When each of a day's watched reels started, oldest first (for the hourly limit). */
+    fun watchedTimes(day: String): List<Long> =
+        readableDatabase.rawQuery("SELECT ts FROM events WHERE day = ? AND kind = 'watched' ORDER BY ts", arrayOf(day)).use {
+            buildList { while (it.moveToNext()) add(it.getLong(0)) }
+        }
+
     /** Reels watched on [day]: on this phone, plus any restored from cloud backup for that day. */
     fun watchedCount(day: String): Int {
         val local = readableDatabase.rawQuery("SELECT COUNT(*) FROM events WHERE day = ? AND kind = 'watched'", arrayOf(day)).use {

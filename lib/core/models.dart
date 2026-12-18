@@ -80,6 +80,15 @@ class AppConfig {
   /// Optional daily limits for single apps, by package name.
   final Map<String, int> appBudgets;
 
+  /// Hourly limit: at most [hourlyPerHour] reels in any 60 minutes.
+  final bool hourlyEnabled;
+
+  /// Reels an hour chosen by the user; 0 means automatic ([budget] over 16 waking hours).
+  final int hourlyLimit;
+
+  /// Unused reels from earlier in the day are saved, up to one extra hour's worth.
+  final bool hourlyCarry;
+
   /// The schedule blocking reels right now, if any.
   final String? activeScheduleId;
   final int activeScheduleUntil;
@@ -95,6 +104,9 @@ class AppConfig {
     required this.rewardReels,
     required this.schedules,
     required this.appBudgets,
+    this.hourlyEnabled = false,
+    this.hourlyLimit = 0,
+    this.hourlyCarry = false,
     required this.activeScheduleId,
     required this.activeScheduleUntil,
     required this.lockMode,
@@ -130,6 +142,9 @@ class AppConfig {
         rewardReels: _int(m['rewardReels']),
         schedules: ((jsonDecode(m['schedules'] as String? ?? '[]') as List).cast<Map<String, dynamic>>()).map(Schedule.fromJson).toList(),
         appBudgets: (jsonDecode(m['appBudgets'] as String? ?? '{}') as Map).map((k, v) => MapEntry(k as String, _int(v))),
+        hourlyEnabled: m['hourlyEnabled'] as bool? ?? false,
+        hourlyLimit: _int(m['hourlyLimit']),
+        hourlyCarry: m['hourlyCarry'] as bool? ?? false,
         activeScheduleId: (m['activeSchedule'] as Map?)?['id'] as String?,
         activeScheduleUntil: _int((m['activeSchedule'] as Map?)?['until']),
         lockMode: m['lockMode'] as String? ?? 'gentle',
@@ -155,6 +170,10 @@ class AppConfig {
       );
 
   int get allowanceToday => budget + extraToday + earnedToday;
+
+  /// The automatic hourly limit spreads the daily budget over 16 waking hours (same as Config.kt).
+  static int autoHourly(int budget) => budget <= 0 ? 1 : ((budget + 15) ~/ 16).clamp(1, budget);
+  int get hourlyPerHour => hourlyLimit > 0 ? hourlyLimit : autoHourly(budget);
   bool get isFocusing => DateTime.now().millisecondsSinceEpoch < focusUntil;
   bool get isPaused => DateTime.now().millisecondsSinceEpoch < pausedUntil;
 
