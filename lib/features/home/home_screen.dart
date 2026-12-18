@@ -10,7 +10,6 @@ import '../../core/providers.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/brain_buddy.dart';
 import '../../widgets/common.dart';
-import '../../core/badges.dart';
 import '../badges/badges_screen.dart';
 import '../game/game_card.dart';
 import '../insights/receipt_sheet.dart';
@@ -56,45 +55,37 @@ class HomeScreen extends ConsumerWidget {
               ),
               const SizedBox(height: 16),
               BBCard(
-                padding: EdgeInsets.zero,
-                child: Stack(
+                padding: const EdgeInsets.fromLTRB(16, 24, 16, 20),
+                child: Column(
                   children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 24, 16, 20),
-                      child: Column(
-                        children: [
-                          _BrainRing(watched: d.watched, allowance: allowance, mood: mood),
-                          const SizedBox(height: 12),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            crossAxisAlignment: CrossAxisAlignment.baseline,
-                            textBaseline: TextBaseline.alphabetic,
-                            children: [
-                              TweenAnimationBuilder<int>(
-                                tween: IntTween(begin: 0, end: d.watched),
-                                duration: const Duration(milliseconds: 700),
-                                builder: (context, v, _) =>
-                                    Text('$v', style: t.displayMedium?.copyWith(color: mood == Mood.melted ? BB.coral : null)),
-                              ),
-                              Text(' / $allowance', style: t.titleLarge?.copyWith(color: context.muted)),
-                            ],
-                          ),
-                          Text('reels today', style: t.bodyMedium?.copyWith(color: context.muted)),
-                          const SizedBox(height: 12),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                            decoration: BoxDecoration(color: mood.color.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(20)),
-                            child: Text(
-                              '${mood.label} bean • ${_leftText(d.watched, allowance)}',
-                              style: TextStyle(fontWeight: FontWeight.w800, color: Color.lerp(mood.color, BB.ink, 0.45)),
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(mood.message, style: t.bodySmall?.copyWith(color: context.muted)),
-                        ],
+                    _BrainRing(watched: d.watched, allowance: allowance, mood: mood),
+                    const SizedBox(height: 12),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.baseline,
+                      textBaseline: TextBaseline.alphabetic,
+                      children: [
+                        TweenAnimationBuilder<int>(
+                          tween: IntTween(begin: 0, end: d.watched),
+                          duration: const Duration(milliseconds: 700),
+                          builder: (context, v, _) =>
+                              Text('$v', style: t.displayMedium?.copyWith(color: mood == Mood.melted ? BB.coral : null)),
+                        ),
+                        Text(' / $allowance', style: t.titleLarge?.copyWith(color: context.muted)),
+                      ],
+                    ),
+                    Text('reels today', style: t.bodyMedium?.copyWith(color: context.muted)),
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                      decoration: BoxDecoration(color: mood.color.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(20)),
+                      child: Text(
+                        '${mood.label} bean • ${_leftText(d.watched, allowance)}',
+                        style: TextStyle(fontWeight: FontWeight.w800, color: Color.lerp(mood.color, BB.ink, 0.45)),
                       ),
                     ),
-                    const Positioned.fill(child: _CornerBadges()),
+                    const SizedBox(height: 6),
+                    Text(mood.message, style: t.bodySmall?.copyWith(color: context.muted)),
                   ],
                 ),
               ),
@@ -220,107 +211,6 @@ class _BrainRing extends StatelessWidget {
         ],
       ),
     ).animate().fadeIn(duration: 400.ms);
-  }
-}
-
-/// Badges floating in the card's corners, in faded rings of the progress ring's colours: a "+N" circle
-/// top left for the rest, and the 3 newest bottom right in three sizes. Tapping one shows it; "+N" opens Badges.
-class _CornerBadges extends ConsumerWidget {
-  const _CornerBadges();
-
-  // Card coordinates; the brain ring (230 dp) is centred 24 dp from the top.
-  static const _ring = 230.0, _ringTop = 24.0;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final earned = ref.watch(badgesProvider).value?.earned ?? const {};
-    if (earned.isEmpty) return const SizedBox.shrink();
-    // Newest first; on the same day, the later (usually harder) badge first.
-    final order = [
-      for (var i = kBadges.length - 1; i >= 0; i--)
-        if (earned.containsKey(kBadges[i].id)) kBadges[i],
-    ]..sort((a, b) => earned[b.id]!.compareTo(earned[a.id]!));
-    final shown = order.take(3).toList();
-    final more = earned.length - shown.length;
-    return LayoutBuilder(
-      builder: (context, box) {
-        final w = box.maxWidth;
-        final right = w / 2 + _ring / 2; // the ring's right edge
-        // Big, medium, small: a little diagonal trail from the ring's lower right down beside the count.
-        final spots = [
-          (math.max(right - 8, w - 58), _ringTop + _ring + 30, 46.0, BB.mint),
-          (math.max(right - 34, w - 80), _ringTop + _ring - 18, 38.0, const Color(0xFFFF9F59)),
-          (w - 34, _ringTop + _ring - 40, 28.0, BB.coral),
-        ];
-        return Stack(
-          children: [
-            if (more > 0)
-              Positioned(
-                left: 12,
-                top: 12,
-                child: _Bubble(
-                  size: 46,
-                  color: const Color(0xFF8BD17C),
-                  delay: 0,
-                  onTap: () => context.push('/badges'),
-                  child: Text(
-                    '+$more',
-                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: Color(0xFF8BD17C)),
-                  ),
-                ),
-              ),
-            for (var i = 0; i < shown.length; i++)
-              Positioned(
-                left: spots[i].$1,
-                top: spots[i].$2,
-                child: _Bubble(
-                  size: spots[i].$3,
-                  color: spots[i].$4,
-                  delay: 150 + 120 * i,
-                  onTap: () => showBadgeDetails(context, ref, shown[i], earned[shown[i].id]),
-                  child: Text(shown[i].emoji, style: TextStyle(fontSize: spots[i].$3 * 0.46)),
-                ),
-              ),
-          ],
-        );
-      },
-    );
-  }
-}
-
-/// A thin, faded ring with a badge inside, bobbing gently.
-class _Bubble extends StatelessWidget {
-  final double size;
-  final Color color;
-  final int delay;
-  final VoidCallback onTap;
-  final Widget child;
-  const _Bubble({required this.size, required this.color, required this.delay, required this.onTap, required this.child});
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-          onTap: onTap,
-          child: Opacity(
-            opacity: 0.8,
-            child: Container(
-              width: size,
-              height: size,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: color.withValues(alpha: 0.10),
-                border: Border.all(color: color.withValues(alpha: 0.75), width: 2),
-              ),
-              child: child,
-            ),
-          ),
-        )
-        .animate()
-        .fadeIn(delay: delay.ms, duration: 400.ms)
-        .scale(begin: const Offset(0.6, 0.6), delay: delay.ms, curve: Curves.easeOutBack)
-        .animate(onPlay: (c) => c.repeat(reverse: true), delay: (delay + 500).ms)
-        .moveY(begin: 0, end: -3, duration: (1800 + delay * 2).ms, curve: Curves.easeInOut);
   }
 }
 
