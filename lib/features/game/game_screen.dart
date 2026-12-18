@@ -29,6 +29,9 @@ class GameScreen extends ConsumerStatefulWidget {
   final bool fromLock;
   const GameScreen({super.key, this.fromLock = false});
 
+  /// True while the game is on screen. New badges wait for it to close before they're celebrated.
+  static final isOpen = ValueNotifier(false);
+
   @override
   ConsumerState<GameScreen> createState() => _GameScreenState();
 }
@@ -51,6 +54,7 @@ class _GameScreenState extends ConsumerState<GameScreen> with SingleTickerProvid
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    GameScreen.isOpen.value = true;
     _store = GameStore(ref.read(prefsProvider));
     _audio = GameAudio(muted: _store.muted)..load();
     _ticker = createTicker(_tick)..start();
@@ -60,6 +64,7 @@ class _GameScreenState extends ConsumerState<GameScreen> with SingleTickerProvid
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    GameScreen.isOpen.value = false;
     _ticker.dispose();
     _audio.dispose();
     _frame.dispose();

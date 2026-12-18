@@ -12,6 +12,7 @@ import '../../core/haptics.dart';
 import '../../core/providers.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
+import '../game/game_screen.dart';
 
 /// A badge as a coloured circle with its emoji. Locked: grey, faded, with a small lock.
 class BadgeIcon extends StatelessWidget {
@@ -60,15 +61,43 @@ class BadgeIcon extends StatelessWidget {
 }
 
 /// Home: earned badges first, then the locked ones, in one scrolling row. Also celebrates new badges.
-class BadgesRow extends ConsumerWidget {
+class BadgesRow extends ConsumerStatefulWidget {
   const BadgesRow({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    ref.listen(badgesProvider, (_, next) {
-      final unseen = next.value?.unseen ?? const [];
-      if (unseen.isNotEmpty) celebrateBadges(context, ref, unseen);
+  ConsumerState<BadgesRow> createState() => _BadgesRowState();
+}
+
+class _BadgesRowState extends ConsumerState<BadgesRow> {
+  @override
+  void initState() {
+    super.initState();
+    GameScreen.isOpen.addListener(_gameClosed);
+  }
+
+  @override
+  void dispose() {
+    GameScreen.isOpen.removeListener(_gameClosed);
+    super.dispose();
+  }
+
+  /// Badges earned in a game are celebrated back on Home, once the game's page has slid away.
+  void _gameClosed() {
+    if (GameScreen.isOpen.value) return;
+    Future<void>.delayed(const Duration(milliseconds: 450), () {
+      if (!mounted || GameScreen.isOpen.value) return;
+      _celebrate(ref.read(badgesProvider).value?.unseen ?? const []);
     });
+  }
+
+  void _celebrate(List<String> unseen) {
+    if (unseen.isEmpty || GameScreen.isOpen.value) return;
+    celebrateBadges(context, ref, unseen);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen(badgesProvider, (_, next) => _celebrate(next.value?.unseen ?? const []));
     final state = ref.watch(badgesProvider).value;
     if (state == null) return const SizedBox.shrink();
     final order = [...kBadges.where((b) => state.earned.containsKey(b.id)), ...kBadges.where((b) => !state.earned.containsKey(b.id))];

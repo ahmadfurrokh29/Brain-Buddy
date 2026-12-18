@@ -355,6 +355,7 @@ class GamePainter extends CustomPainter {
   void paint(Canvas c, Size size) {
     final g = world;
     final s = g.s;
+    // The shake moves the play area only; the HUD and buttons stay still so they stay readable.
     c.save();
     if (g.shakeTime > 0) {
       c.translate((_shake.nextDouble() * 2 - 1) * g.shakeMag, (_shake.nextDouble() * 2 - 1) * g.shakeMag);
@@ -369,6 +370,15 @@ class GamePainter extends CustomPainter {
         } else {
           drawHealthyItem(c, it.kind, it.x, it.y, it.w, it.phase);
         }
+      }
+      for (final f in g.flung) {
+        final a = f.life.clamp(0.0, 1.0);
+        c.saveLayer(null, Paint()..color = Color.fromRGBO(0, 0, 0, a));
+        c.translate(f.x, f.y);
+        c.rotate(f.rot);
+        c.scale(0.7 + 0.3 * a);
+        drawReelCard(c, x: 0, y: 0, w: f.w, h: f.h, phase: 0, theme: f.theme, tempting: false, s: s);
+        c.restore();
       }
       final b = g.brain;
       drawBrain(
@@ -387,10 +397,12 @@ class GamePainter extends CustomPainter {
         meltProgress: g.screen == GameScreenState.melting ? (g.meltTimer / GameRules.meltDuration).clamp(0.0, 1.0) : 0,
       );
       _particles(c, g);
+    }
+    c.restore();
+    if (g.screen != GameScreenState.title) {
       _hud(c, g);
       if (g.screen == GameScreenState.over) c.drawRect(Offset.zero & size, _fill(const Color(0x572A4A3E)));
     }
-    c.restore();
   }
 
   void _background(Canvas c, GameWorld g) {

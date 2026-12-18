@@ -50,6 +50,14 @@ class Popup {
   Popup(this.x, this.y, this.text, this.color, this.vy);
 }
 
+/// An eaten reel knocked off screen: it spins away and fades out.
+class FlungReel {
+  double x, y, vx, vy, rot, life = 1;
+  final double w, h, vrot;
+  final ReelTheme theme;
+  FlungReel(this.x, this.y, this.w, this.h, this.theme, this.vx, this.vy, this.vrot) : rot = 0;
+}
+
 class Cloud {
   double x;
   final double y, r, speed, alpha;
@@ -89,6 +97,7 @@ class GameWorld {
   final items = <FallingItem>[];
   final particles = <Particle>[];
   final popups = <Popup>[];
+  final flung = <FlungReel>[];
   final clouds = <Cloud>[];
 
   double get brainRadius => 38 * s;
@@ -137,6 +146,7 @@ class GameWorld {
     items.clear();
     particles.clear();
     popups.clear();
+    flung.clear();
     brain
       ..x = w / 2
       ..targetX = w / 2
@@ -188,6 +198,14 @@ class GameWorld {
       p.life -= 1.35 * dt;
     }
     popups.removeWhere((p) => p.life <= 0);
+    for (final f in flung) {
+      f.x += f.vx * dt;
+      f.y += f.vy * dt;
+      f.vy += 900 * s * dt;
+      f.rot += f.vrot * dt;
+      f.life -= 1.7 * dt;
+    }
+    flung.removeWhere((f) => f.life <= 0);
     if (shakeTime > 0) shakeTime = math.max(0, shakeTime - dt);
 
     switch (screen) {
@@ -278,10 +296,18 @@ class GameWorld {
           b.chompTimer = 0.24;
           b.scaleX = 1.24;
           b.scaleY = 0.80;
-          shakeTime = 0.14;
-          shakeMag = 4.5 * s;
+          // A light bump: the play area shakes, the HUD stays put (see GamePainter).
+          shakeTime = 0.12;
+          shakeMag = 2.5 * s;
           events.onReelEaten(GameRules.stage(tiredness));
-          _spawnParticles(it.x, it.y, healthy: false, count: 12);
+          if (_rng.nextBool()) {
+            // Knocked away: flies off to its side, spinning and fading.
+            final side = it.x == bx ? (_rng.nextBool() ? 1 : -1) : (it.x - bx).sign;
+            flung.add(FlungReel(it.x, it.y, it.w, it.h, it.theme, side * _rand(220, 380) * s, -_rand(260, 420) * s, side * _rand(6, 10)));
+            _spawnParticles(it.x, it.y, healthy: false, count: 6);
+          } else {
+            _spawnParticles(it.x, it.y, healthy: false, count: 12);
+          }
           popups.add(Popup(bx, by - r - 8 * s, '+1 REEL', const Color(0xFFFF5484), -58 * s));
           if (tiredness >= GameRules.maxTiredness) {
             melted = true;

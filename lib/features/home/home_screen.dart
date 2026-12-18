@@ -43,51 +43,78 @@ class HomeScreen extends ConsumerWidget {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
             children: [
-              Row(children: [
-                // Kept small so the header doesn't crowd the big brain below.
-                const BrainBuddy(mood: Mood.fresh, size: 28, glow: false),
-                const SizedBox(width: 6),
-                Expanded(child: Text('Brain Bean', style: t.titleMedium?.copyWith(fontSize: 18, fontWeight: FontWeight.w800))),
-                _TrackingPill(status: status, config: c),
-              ]),
+              Row(
+                children: [
+                  // Kept small so the header doesn't crowd the big brain below.
+                  const BrainBuddy(mood: Mood.fresh, size: 28, glow: false),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text('Brain Bean', style: t.titleMedium?.copyWith(fontSize: 18, fontWeight: FontWeight.w800)),
+                  ),
+                  _TrackingPill(status: status, config: c),
+                ],
+              ),
               const SizedBox(height: 16),
               BBCard(
-                padding: const EdgeInsets.fromLTRB(16, 24, 16, 20),
-                child: Column(children: [
-                  _BrainRing(watched: d.watched, allowance: allowance, mood: mood),
-                  const SizedBox(height: 12),
-                  Row(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
-                    TweenAnimationBuilder<int>(
-                      tween: IntTween(begin: 0, end: d.watched),
-                      duration: const Duration(milliseconds: 700),
-                      builder: (context, v, _) => Text('$v', style: t.displayMedium?.copyWith(color: mood == Mood.melted ? BB.coral : null)),
+                padding: EdgeInsets.zero,
+                child: Stack(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 24, 16, 20),
+                      child: Column(
+                        children: [
+                          _BrainRing(watched: d.watched, allowance: allowance, mood: mood),
+                          const SizedBox(height: 12),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.baseline,
+                            textBaseline: TextBaseline.alphabetic,
+                            children: [
+                              TweenAnimationBuilder<int>(
+                                tween: IntTween(begin: 0, end: d.watched),
+                                duration: const Duration(milliseconds: 700),
+                                builder: (context, v, _) =>
+                                    Text('$v', style: t.displayMedium?.copyWith(color: mood == Mood.melted ? BB.coral : null)),
+                              ),
+                              Text(' / $allowance', style: t.titleLarge?.copyWith(color: context.muted)),
+                            ],
+                          ),
+                          Text('reels today', style: t.bodyMedium?.copyWith(color: context.muted)),
+                          const SizedBox(height: 12),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                            decoration: BoxDecoration(color: mood.color.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(20)),
+                            child: Text(
+                              '${mood.label} bean • ${_leftText(d.watched, allowance)}',
+                              style: TextStyle(fontWeight: FontWeight.w800, color: Color.lerp(mood.color, BB.ink, 0.45)),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(mood.message, style: t.bodySmall?.copyWith(color: context.muted)),
+                        ],
+                      ),
                     ),
-                    Text(' / $allowance', style: t.titleLarge?.copyWith(color: context.muted)),
-                  ]),
-                  Text('reels today', style: t.bodyMedium?.copyWith(color: context.muted)),
-                  const SizedBox(height: 12),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                    decoration: BoxDecoration(color: mood.color.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(20)),
-                    child: Text(
-                      '${mood.label} bean • ${_leftText(d.watched, allowance)}',
-                      style: TextStyle(fontWeight: FontWeight.w800, color: Color.lerp(mood.color, BB.ink, 0.45)),
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(mood.message, style: t.bodySmall?.copyWith(color: context.muted)),
-                ]),
+                    const Positioned.fill(child: _CornerBadges()),
+                  ],
+                ),
               ),
               const SizedBox(height: 12),
-              Row(children: [
-                StatTile(icon: Icons.timer_rounded, color: BB.mint, value: formatMinutes(d.minutes), label: 'in reels'),
-                const SizedBox(width: 10),
-                if (c.showSkimmed) ...[
-                  StatTile(icon: Icons.fast_forward_rounded, color: const Color(0xFFFF9F59), value: '${d.skimmed}', label: 'skimmed'),
+              Row(
+                children: [
+                  StatTile(icon: Icons.timer_rounded, color: BB.mint, value: formatMinutes(d.minutes), label: 'in reels'),
                   const SizedBox(width: 10),
+                  if (c.showSkimmed) ...[
+                    StatTile(icon: Icons.fast_forward_rounded, color: const Color(0xFFFF9F59), value: '${d.skimmed}', label: 'skimmed'),
+                    const SizedBox(width: 10),
+                  ],
+                  StatTile(
+                    icon: Icons.local_fire_department_rounded,
+                    color: BB.coral,
+                    value: '$streak',
+                    label: streak == 1 ? 'day streak' : 'day streak',
+                  ),
                 ],
-                StatTile(icon: Icons.local_fire_department_rounded, color: BB.coral, value: '$streak', label: streak == 1 ? 'day streak' : 'day streak'),
-              ]),
+              ),
               const SizedBox(height: 12),
               const GameCard(),
               const BadgesRow(),
@@ -97,22 +124,31 @@ class HomeScreen extends ConsumerWidget {
                 const SizedBox(height: 12),
                 BBCard(
                   onTap: () => showWeeklyReceipt(context),
-                  child: const Row(children: [
-                    Text('🧾', style: TextStyle(fontSize: 28)),
-                    SizedBox(width: 12),
-                    Expanded(child: Text('Your Weekly Reel Receipt is ready', style: TextStyle(fontWeight: FontWeight.w800))),
-                    Icon(Icons.chevron_right_rounded),
-                  ]),
+                  child: const Row(
+                    children: [
+                      Text('🧾', style: TextStyle(fontSize: 28)),
+                      SizedBox(width: 12),
+                      Expanded(
+                        child: Text('Your Weekly Reel Receipt is ready', style: TextStyle(fontWeight: FontWeight.w800)),
+                      ),
+                      Icon(Icons.chevron_right_rounded),
+                    ],
+                  ),
                 ),
               ],
-              SectionTitle('App activity', trailing: TextButton(onPressed: () => context.go('/insights'), child: const Text('Details'))),
+              SectionTitle(
+                'App activity',
+                trailing: TextButton(onPressed: () => context.go('/insights'), child: const Text('Details')),
+              ),
               if (d.apps.isEmpty)
                 BBCard(
-                  child: Row(children: [
-                    const Icon(Icons.spa_rounded, color: BB.mint),
-                    const SizedBox(width: 12),
-                    Expanded(child: Text('No reels yet today. Nice and calm! 🌿', style: t.bodyMedium)),
-                  ]),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.spa_rounded, color: BB.mint),
+                      const SizedBox(width: 12),
+                      Expanded(child: Text('No reels yet today. Nice and calm! 🌿', style: t.bodyMedium)),
+                    ],
+                  ),
                 )
               else
                 SizedBox(
@@ -155,13 +191,7 @@ class _TrackingPill extends StatelessWidget {
     if (status!.healthy) {
       return const StatusPill(label: 'On', color: BB.mintDark, icon: Icons.circle, compact: true);
     }
-    return StatusPill(
-      label: 'Off — fix',
-      color: BB.coral,
-      icon: Icons.error_rounded,
-      compact: true,
-      onTap: () => context.push('/doctor'),
-    );
+    return StatusPill(label: 'Off — fix', color: BB.coral, icon: Icons.error_rounded, compact: true, onTap: () => context.push('/doctor'));
   }
 }
 
@@ -177,86 +207,121 @@ class _BrainRing extends StatelessWidget {
     final progress = allowance <= 0 ? 1.0 : watched / allowance;
     return SizedBox.square(
       dimension: 230,
-      child: Stack(alignment: Alignment.center, clipBehavior: Clip.none, children: [
-        TweenAnimationBuilder<double>(
-          tween: Tween(begin: 0, end: progress),
-          duration: const Duration(milliseconds: 900),
-          curve: Curves.easeOutCubic,
-          builder: (context, v, _) => CustomPaint(size: const Size.square(230), painter: _RingPainter(v)),
-        ),
-        BrainBuddy(mood: mood, size: 170, count: watched),
-        const _RingMedals(ringSize: 230),
-      ]),
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          TweenAnimationBuilder<double>(
+            tween: Tween(begin: 0, end: progress),
+            duration: const Duration(milliseconds: 900),
+            curve: Curves.easeOutCubic,
+            builder: (context, v, _) => CustomPaint(size: const Size.square(230), painter: _RingPainter(v)),
+          ),
+          BrainBuddy(mood: mood, size: 170, count: watched),
+        ],
+      ),
     ).animate().fadeIn(duration: 400.ms);
   }
 }
 
-/// The 3 newest badges sit on the ring like medals, with a "+N" bubble for the rest. Tapping opens Badges.
-class _RingMedals extends ConsumerWidget {
-  final double ringSize;
-  const _RingMedals({required this.ringSize});
+/// Badges floating in the card's corners, in faded rings of the progress ring's colours: a "+N" circle
+/// top left for the rest, and the 3 newest bottom right in three sizes. Tapping one shows it; "+N" opens Badges.
+class _CornerBadges extends ConsumerWidget {
+  const _CornerBadges();
 
-  // Clock positions on the ring, in degrees from 12 o'clock: three medals, then the bubble.
-  static const _angles = [42.0, 138.0, 222.0, 318.0];
-  static const _medal = 36.0;
+  // Card coordinates; the brain ring (230 dp) is centred 24 dp from the top.
+  static const _ring = 230.0, _ringTop = 24.0;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final earned = ref.watch(badgesProvider).value?.earned ?? const {};
     if (earned.isEmpty) return const SizedBox.shrink();
     // Newest first; on the same day, the later (usually harder) badge first.
-    final order = [for (var i = kBadges.length - 1; i >= 0; i--) if (earned.containsKey(kBadges[i].id)) kBadges[i]]
-      ..sort((a, b) => earned[b.id]!.compareTo(earned[a.id]!));
+    final order = [
+      for (var i = kBadges.length - 1; i >= 0; i--)
+        if (earned.containsKey(kBadges[i].id)) kBadges[i],
+    ]..sort((a, b) => earned[b.id]!.compareTo(earned[a.id]!));
     final shown = order.take(3).toList();
     final more = earned.length - shown.length;
-    final r = ringSize / 2 - ringSize * 0.03;
-    Offset at(double deg) {
-      final a = deg * math.pi / 180;
-      const half = _medal / 2 + 2.5; // the medal plus its 2.5 px border
-      return Offset(ringSize / 2 + math.sin(a) * r - half, ringSize / 2 - math.cos(a) * r - half);
-    }
-
-    void open() => context.push('/badges');
-    return SizedBox.square(
-      dimension: ringSize,
-      child: Stack(clipBehavior: Clip.none, children: [
-        for (var i = 0; i < shown.length; i++)
-          Positioned(
-            left: at(_angles[i]).dx,
-            top: at(_angles[i]).dy,
-            child: GestureDetector(
-              onTap: () => showBadgeDetails(context, ref, shown[i], earned[shown[i].id]),
-              child: _ringed(context, BadgeIcon(badge: shown[i], earned: true, size: _medal)),
-            ).animate().scale(delay: (300 + 120 * i).ms, duration: 350.ms, curve: Curves.easeOutBack),
-          ),
-        if (more > 0)
-          Positioned(
-            left: at(_angles[3]).dx,
-            top: at(_angles[3]).dy,
-            child: GestureDetector(
-              onTap: open,
-              child: _ringed(
-                context,
-                Container(
-                  width: _medal,
-                  height: _medal,
-                  alignment: Alignment.center,
-                  decoration: const BoxDecoration(color: BB.mint, shape: BoxShape.circle),
-                  child: Text('+$more', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13)),
+    return LayoutBuilder(
+      builder: (context, box) {
+        final w = box.maxWidth;
+        final right = w / 2 + _ring / 2; // the ring's right edge
+        // Big, medium, small: a little diagonal trail from the ring's lower right down beside the count.
+        final spots = [
+          (math.max(right - 8, w - 58), _ringTop + _ring + 30, 46.0, BB.mint),
+          (math.max(right - 34, w - 80), _ringTop + _ring - 18, 38.0, const Color(0xFFFF9F59)),
+          (w - 34, _ringTop + _ring - 40, 28.0, BB.coral),
+        ];
+        return Stack(
+          children: [
+            if (more > 0)
+              Positioned(
+                left: 12,
+                top: 12,
+                child: _Bubble(
+                  size: 46,
+                  color: const Color(0xFF8BD17C),
+                  delay: 0,
+                  onTap: () => context.push('/badges'),
+                  child: Text(
+                    '+$more',
+                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: Color(0xFF8BD17C)),
+                  ),
                 ),
               ),
-            ).animate().scale(delay: 650.ms, duration: 350.ms, curve: Curves.easeOutBack),
-          ),
-      ]),
+            for (var i = 0; i < shown.length; i++)
+              Positioned(
+                left: spots[i].$1,
+                top: spots[i].$2,
+                child: _Bubble(
+                  size: spots[i].$3,
+                  color: spots[i].$4,
+                  delay: 150 + 120 * i,
+                  onTap: () => showBadgeDetails(context, ref, shown[i], earned[shown[i].id]),
+                  child: Text(shown[i].emoji, style: TextStyle(fontSize: spots[i].$3 * 0.46)),
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
+}
 
-  /// A thin card-coloured ring so the medal stands out from the progress ring under it.
-  Widget _ringed(BuildContext context, Widget child) => Container(
-    padding: const EdgeInsets.all(2.5),
-    decoration: BoxDecoration(color: Theme.of(context).cardTheme.color ?? Colors.white, shape: BoxShape.circle),
-    child: child,
-  );
+/// A thin, faded ring with a badge inside, bobbing gently.
+class _Bubble extends StatelessWidget {
+  final double size;
+  final Color color;
+  final int delay;
+  final VoidCallback onTap;
+  final Widget child;
+  const _Bubble({required this.size, required this.color, required this.delay, required this.onTap, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+          onTap: onTap,
+          child: Opacity(
+            opacity: 0.8,
+            child: Container(
+              width: size,
+              height: size,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: color.withValues(alpha: 0.10),
+                border: Border.all(color: color.withValues(alpha: 0.75), width: 2),
+              ),
+              child: child,
+            ),
+          ),
+        )
+        .animate()
+        .fadeIn(delay: delay.ms, duration: 400.ms)
+        .scale(begin: const Offset(0.6, 0.6), delay: delay.ms, curve: Curves.easeOutBack)
+        .animate(onPlay: (c) => c.repeat(reverse: true), delay: (delay + 500).ms)
+        .moveY(begin: 0, end: -3, duration: (1800 + delay * 2).ms, curve: Curves.easeInOut);
+  }
 }
 
 class _RingPainter extends CustomPainter {
@@ -267,10 +332,16 @@ class _RingPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final stroke = size.width * 0.06;
     final rect = Rect.fromCircle(center: size.center(Offset.zero), radius: size.width / 2 - stroke / 2);
-    canvas.drawArc(rect, 0, math.pi * 2, false, Paint()
-      ..color = BB.mint.withValues(alpha: 0.12)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = stroke);
+    canvas.drawArc(
+      rect,
+      0,
+      math.pi * 2,
+      false,
+      Paint()
+        ..color = BB.mint.withValues(alpha: 0.12)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = stroke,
+    );
     final p = progress.clamp(0.0, 1.0);
     if (p <= 0) return;
     canvas.drawArc(
@@ -303,12 +374,14 @@ class _AppChip extends StatelessWidget {
       width: 110,
       child: BBCard(
         padding: const EdgeInsets.all(12),
-        child: Column(children: [
-          AppBadge(name: stat.name, pkg: stat.pkg, size: 36),
-          const SizedBox(height: 6),
-          Text('${stat.watched} reels', style: const TextStyle(fontWeight: FontWeight.w800)),
-          Text(formatMinutes((stat.ms / 60000).round()), style: TextStyle(color: context.muted, fontSize: 12)),
-        ]),
+        child: Column(
+          children: [
+            AppBadge(name: stat.name, pkg: stat.pkg, size: 36),
+            const SizedBox(height: 6),
+            Text('${stat.watched} reels', style: const TextStyle(fontWeight: FontWeight.w800)),
+            Text(formatMinutes((stat.ms / 60000).round()), style: TextStyle(color: context.muted, fontSize: 12)),
+          ],
+        ),
       ),
     );
   }
@@ -340,24 +413,30 @@ class _PauseButton extends ConsumerWidget {
 Future<void> showPauseSheet(BuildContext context, WidgetRef ref) async {
   final now = DateTime.now();
   final tomorrow = DateTime(now.year, now.month, now.day + 1);
-  final options = {
-    '15 minutes': 15,
-    '1 hour': 60,
-    'Until tomorrow': tomorrow.difference(now).inMinutes + 1,
-  };
+  final options = {'15 minutes': 15, '1 hour': 60, 'Until tomorrow': tomorrow.difference(now).inMinutes + 1};
   final minutes = await showModalBottomSheet<int>(
     context: context,
     showDragHandle: true,
     builder: (context) => SafeArea(
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Padding(
-          padding: EdgeInsets.fromLTRB(24, 0, 24, 8),
-          child: Text('Pause counting for a while — handy when a banking app asks you to turn off accessibility apps.',
-              textAlign: TextAlign.center, style: TextStyle(color: context.muted)),
-        ),
-        for (final e in options.entries)
-          ListTile(leading: const Icon(Icons.pause_circle_outline_rounded), title: Text(e.key), onTap: () => Navigator.pop(context, e.value)),
-      ]),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: EdgeInsets.fromLTRB(24, 0, 24, 8),
+            child: Text(
+              'Pause counting for a while — handy when a banking app asks you to turn off accessibility apps.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: context.muted),
+            ),
+          ),
+          for (final e in options.entries)
+            ListTile(
+              leading: const Icon(Icons.pause_circle_outline_rounded),
+              title: Text(e.key),
+              onTap: () => Navigator.pop(context, e.value),
+            ),
+        ],
+      ),
     ),
   );
   if (minutes != null) await ref.read(configProvider.notifier).pause(minutes);
