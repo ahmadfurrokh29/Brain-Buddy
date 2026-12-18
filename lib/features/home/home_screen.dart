@@ -10,7 +10,9 @@ import '../../core/providers.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/brain_buddy.dart';
 import '../../widgets/common.dart';
+import '../../core/badges.dart';
 import '../badges/badges_screen.dart';
+import '../game/game_card.dart';
 import '../insights/receipt_sheet.dart';
 import '../limits/earn_reels.dart';
 import '../onboarding/setup_apps_screen.dart' show AppBadge;
@@ -86,6 +88,8 @@ class HomeScreen extends ConsumerWidget {
                 ],
                 StatTile(icon: Icons.local_fire_department_rounded, color: BB.coral, value: '$streak', label: streak == 1 ? 'day streak' : 'day streak'),
               ]),
+              const SizedBox(height: 12),
+              const GameCard(),
               const BadgesRow(),
               if (c.earnEnabled) ...[const SizedBox(height: 12), EarnReelsCard(c: c)],
               // Sunday and Monday: the week's receipt is ready to look at and share.
@@ -173,7 +177,7 @@ class _BrainRing extends StatelessWidget {
     final progress = allowance <= 0 ? 1.0 : watched / allowance;
     return SizedBox.square(
       dimension: 230,
-      child: Stack(alignment: Alignment.center, children: [
+      child: Stack(alignment: Alignment.center, clipBehavior: Clip.none, children: [
         TweenAnimationBuilder<double>(
           tween: Tween(begin: 0, end: progress),
           duration: const Duration(milliseconds: 900),
@@ -181,9 +185,78 @@ class _BrainRing extends StatelessWidget {
           builder: (context, v, _) => CustomPaint(size: const Size.square(230), painter: _RingPainter(v)),
         ),
         BrainBuddy(mood: mood, size: 170, count: watched),
+        const _RingMedals(ringSize: 230),
       ]),
     ).animate().fadeIn(duration: 400.ms);
   }
+}
+
+/// The 3 newest badges sit on the ring like medals, with a "+N" bubble for the rest. Tapping opens Badges.
+class _RingMedals extends ConsumerWidget {
+  final double ringSize;
+  const _RingMedals({required this.ringSize});
+
+  // Clock positions on the ring, in degrees from 12 o'clock: three medals, then the bubble.
+  static const _angles = [42.0, 138.0, 222.0, 318.0];
+  static const _medal = 36.0;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final earned = ref.watch(badgesProvider).value?.earned ?? const {};
+    if (earned.isEmpty) return const SizedBox.shrink();
+    // Newest first; on the same day, the later (usually harder) badge first.
+    final order = [for (var i = kBadges.length - 1; i >= 0; i--) if (earned.containsKey(kBadges[i].id)) kBadges[i]]
+      ..sort((a, b) => earned[b.id]!.compareTo(earned[a.id]!));
+    final shown = order.take(3).toList();
+    final more = earned.length - shown.length;
+    final r = ringSize / 2 - ringSize * 0.03;
+    Offset at(double deg) {
+      final a = deg * math.pi / 180;
+      const half = _medal / 2 + 2.5; // the medal plus its 2.5 px border
+      return Offset(ringSize / 2 + math.sin(a) * r - half, ringSize / 2 - math.cos(a) * r - half);
+    }
+
+    void open() => context.push('/badges');
+    return SizedBox.square(
+      dimension: ringSize,
+      child: Stack(clipBehavior: Clip.none, children: [
+        for (var i = 0; i < shown.length; i++)
+          Positioned(
+            left: at(_angles[i]).dx,
+            top: at(_angles[i]).dy,
+            child: GestureDetector(
+              onTap: () => showBadgeDetails(context, ref, shown[i], earned[shown[i].id]),
+              child: _ringed(context, BadgeIcon(badge: shown[i], earned: true, size: _medal)),
+            ).animate().scale(delay: (300 + 120 * i).ms, duration: 350.ms, curve: Curves.easeOutBack),
+          ),
+        if (more > 0)
+          Positioned(
+            left: at(_angles[3]).dx,
+            top: at(_angles[3]).dy,
+            child: GestureDetector(
+              onTap: open,
+              child: _ringed(
+                context,
+                Container(
+                  width: _medal,
+                  height: _medal,
+                  alignment: Alignment.center,
+                  decoration: const BoxDecoration(color: BB.mint, shape: BoxShape.circle),
+                  child: Text('+$more', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13)),
+                ),
+              ),
+            ).animate().scale(delay: 650.ms, duration: 350.ms, curve: Curves.easeOutBack),
+          ),
+      ]),
+    );
+  }
+
+  /// A thin card-coloured ring so the medal stands out from the progress ring under it.
+  Widget _ringed(BuildContext context, Widget child) => Container(
+    padding: const EdgeInsets.all(2.5),
+    decoration: BoxDecoration(color: Theme.of(context).cardTheme.color ?? Colors.white, shape: BoxShape.circle),
+    child: child,
+  );
 }
 
 class _RingPainter extends CustomPainter {

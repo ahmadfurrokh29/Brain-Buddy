@@ -8,6 +8,7 @@ import '../../core/providers.dart';
 import '../../core/squads.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
+import '../game/game_store.dart';
 import '../onboarding/sign_in_screen.dart' show signInWithGoogleFlow;
 import '../squads/squads_screen.dart' show ProfileForm;
 
@@ -115,6 +116,7 @@ class _AccountSectionState extends ConsumerState<AccountSection> {
   void _leave() {
     ref.read(onboardingDoneProvider.notifier).reset();
     BadgeStore.clear(ref.read(prefsProvider));
+    GameStore.clear(ref.read(prefsProvider)).then((_) => ref.invalidate(gameStatsProvider));
     refreshAll(ref);
     if (mounted) context.go('/setup/sign-in');
   }

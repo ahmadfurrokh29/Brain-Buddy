@@ -10,6 +10,7 @@ import 'core/squads.dart';
 import 'core/startup.dart';
 import 'features/badges/badges_screen.dart';
 import 'features/doctor/doctor_screen.dart';
+import 'features/game/game_screen.dart';
 import 'features/home/home_screen.dart';
 import 'features/insights/insights_screen.dart';
 import 'features/limits/limits_screen.dart';
@@ -39,6 +40,7 @@ final _router = GoRouter(
     GoRoute(path: '/doctor', builder: (_, _) => const DoctorScreen()),
     GoRoute(path: '/pro', builder: (_, _) => const PaywallScreen()),
     GoRoute(path: '/badges', builder: (_, _) => const BadgesScreen()),
+    GoRoute(path: '/game', builder: (_, state) => GameScreen(fromLock: state.uri.queryParameters['from'] == 'lock')),
     GoRoute(path: '/squads/:id', builder: (_, state) => SquadDetailScreen(squadId: state.pathParameters['id']!)),
     StatefulShellRoute.indexedStack(
       builder: (_, _, shell) => MainShell(shell: shell),
@@ -67,7 +69,10 @@ class _BrainBuddyAppState extends ConsumerState<BrainBuddyApp> {
   void initState() {
     super.initState();
     // Coming back from Android settings or a reel app: refresh counts and permission status.
-    _lifecycle = AppLifecycleListener(onResume: () => refreshAll(ref));
+    _lifecycle = AppLifecycleListener(onResume: () {
+      refreshAll(ref);
+      _openAskedRoute();
+    });
     // Firebase finishes starting behind the splash screen; these need it.
     firebaseReady.then((_) {
       if (mounted) _listenToFirebase();
@@ -93,6 +98,21 @@ class _BrainBuddyAppState extends ConsumerState<BrainBuddyApp> {
   }
 
   final _messenger = GlobalKey<ScaffoldMessengerState>();
+
+  /// A lock screen's "Play Scroll Stopper instead" while Brain Bean was open in the background.
+  /// While starting up (or before sign-in) the splash screen handles it instead.
+  Future<void> _openAskedRoute() async {
+    final here = _router.routerDelegate.currentConfiguration.uri.path;
+    if (here == '/splash' || here.startsWith('/setup') || here == '/welcome') return;
+    final route = await ref.read(bridgeProvider).takeRoute().catchError((_) => null);
+    if (route == null) return;
+    // Already in the game from Home: switch it to the lock-screen game, whose plays are free.
+    if (_router.routerDelegate.currentConfiguration.uri.path == '/game') {
+      _router.pushReplacement(route);
+    } else {
+      _router.push(route);
+    }
+  }
 
   @override
   void dispose() {

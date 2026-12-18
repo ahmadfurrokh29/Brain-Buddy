@@ -78,6 +78,9 @@ class NativeBridge {
   Future<List<String>> daysWithData() async =>
       ((await _method.invokeMethod<List>('daysWithData')) ?? const []).cast<String>();
 
+  /// A screen Android asked to open (a lock screen's "Play Scroll Stopper instead"), once.
+  Future<String?> takeRoute() => _method.invokeMethod<String>('takeRoute');
+
   Future<String> exportCsv() async => (await _method.invokeMethod<String>('exportCsv'))!;
 
   Future<void> deleteAllData() => _method.invokeMethod('deleteAllData');

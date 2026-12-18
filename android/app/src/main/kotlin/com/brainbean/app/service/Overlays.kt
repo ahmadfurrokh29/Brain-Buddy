@@ -244,10 +244,11 @@ class Overlays(private val ctx: Context) {
     // ---------------------------------------------------------------- lock screen (Gentle)
 
     /** Gentle lock: a breathing break, then "Close app" or "5 more reels". */
-    fun showGentleLock(watched: Int, budget: Int, appName: String? = null, onClose: () -> Unit, onMore: () -> Unit) {
+    fun showGentleLock(watched: Int, budget: Int, appName: String? = null, onClose: () -> Unit, onMore: () -> Unit, onPlay: (() -> Unit)? = null) {
         if (lock != null) return
         val (root, actions) = lockScreen(Mood.MELTED, "Time for a brain break", limitMessage(watched, budget, appName), breathing = true)
         actions.addView(button("Close app", primary = true) { hideLock(); onClose() })
+        if (onPlay != null) actions.addView(playButton(onPlay).withTop(8))
         actions.addView(button("5 more reels", primary = false) { gentleReadyAt = 0; hideLock(); onMore() }.withTop(8))
         if (!add(root, lockParams())) return
         lock = root
@@ -267,7 +268,10 @@ class Overlays(private val ctx: Context) {
      * ([onAskReason]). Typing happens there, in a normal app screen, because Samsung phones draw the navigation
      * buttons invisible when a pop-up like this one has the keyboard.
      */
-    fun showFirmLock(watched: Int, budget: Int, waitSec: Int, appName: String? = null, onClose: () -> Unit, onAskReason: () -> Unit) {
+    fun showFirmLock(
+        watched: Int, budget: Int, waitSec: Int, appName: String? = null,
+        onClose: () -> Unit, onAskReason: () -> Unit, onPlay: (() -> Unit)? = null,
+    ) {
         if (lock != null) return
         val parts = lockScreen(Mood.MELTED, "Reel limit reached", limitMessage(watched, budget, appName), breathing = true)
         val (root, actions) = parts
@@ -277,6 +281,8 @@ class Overlays(private val ctx: Context) {
         actions.addView(countdown.withTop(12))
         actions.addView(ask.withTop(10))
         actions.addView(button("Close app", primary = true) { hideLock(); onClose() }.withTop(10))
+        // The wait keeps counting while they play: it's kept as a time, not as this countdown.
+        if (onPlay != null) actions.addView(playButton(onPlay).withTop(10))
         actions.visibility = View.VISIBLE
         if (!add(root, lockParams())) return
         lock = root
@@ -302,10 +308,14 @@ class Overlays(private val ctx: Context) {
     }
 
     /** Hard lock: reels stay locked. Only "Close app", plus an emergency unlock if any are left this week. */
-    fun showHardLock(title: String, message: String, emergencyLeft: Int, onClose: () -> Unit, onEmergency: (() -> Unit)?) {
+    fun showHardLock(
+        title: String, message: String, emergencyLeft: Int,
+        onClose: () -> Unit, onEmergency: (() -> Unit)?, onPlay: (() -> Unit)? = null,
+    ) {
         if (lock != null) return
         val (root, actions) = lockScreen(Mood.MELTED, title, message, breathing = false)
         actions.addView(button("Close app", primary = true) { hideLock(); onClose() })
+        if (onPlay != null) actions.addView(playButton(onPlay).withTop(10))
         if (onEmergency != null && emergencyLeft > 0) {
             var armed = false
             lateinit var emergency: TextView
@@ -521,6 +531,9 @@ class Overlays(private val ctx: Context) {
         defaultFocusHighlightEnabled = false
         setOnClickListener { onClick() }
     }
+
+    /** Opens Scroll Stopper in Brain Bean. Never unlocks reels. */
+    private fun playButton(onPlay: () -> Unit) = button("\uD83C\uDFAE Play Scroll Stopper instead", primary = false) { hideLock(); onPlay() }
 
     private fun pill(color: Int) = GradientDrawable().apply {
         cornerRadius = dp(28).toFloat()

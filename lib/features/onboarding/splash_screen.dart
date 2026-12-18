@@ -43,7 +43,12 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
     if (!ref.read(onboardingDoneProvider)) return context.go('/welcome');
     // Signing in is required: someone who skipped it in an older version signs in before going on.
     final user = FirebaseAuth.instance.currentUser;
-    context.go(user != null && !user.isAnonymous ? '/home' : '/setup/sign-in');
+    if (user == null || user.isAnonymous) return context.go('/setup/sign-in');
+    // Opened from a lock screen's "Play Scroll Stopper instead": the game, on top of Home.
+    final route = await ref.read(bridgeProvider).takeRoute().catchError((_) => null);
+    if (!mounted) return;
+    context.go('/home');
+    if (route != null) context.push(route);
   }
 
   @override

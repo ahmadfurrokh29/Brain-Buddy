@@ -35,6 +35,7 @@ class _PaywallScreenState extends State<PaywallScreen> {
     (Icons.directions_walk_rounded, 'Earn your reels', 'Steps and focus add reels'),
     (Icons.insights_rounded, 'Trigger insights', 'Heat map and weak moments'),
     (Icons.table_view_rounded, 'Export your data', 'Your history as a spreadsheet'),
+    (Icons.sports_esports_rounded, 'Unlimited Scroll Stopper', 'Play as often as you like (3 a day free)'),
   ];
 
   @override

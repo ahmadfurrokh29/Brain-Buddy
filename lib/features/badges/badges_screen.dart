@@ -116,31 +116,50 @@ class BadgesScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(badgesProvider).value;
     final earned = state?.earned ?? const {};
+    Widget grid(List<BadgeDef> badges) => SliverGrid.builder(
+      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 140, mainAxisSpacing: 12, crossAxisSpacing: 12, childAspectRatio: 0.78),
+      itemCount: badges.length,
+      itemBuilder: (context, i) {
+        final b = badges[i];
+        final on = earned.containsKey(b.id);
+        return BBCard(
+          onTap: () => showBadgeDetails(context, ref, b, earned[b.id]),
+          padding: const EdgeInsets.all(10),
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+            BadgeIcon(badge: b, earned: on, size: 60),
+            const SizedBox(height: 8),
+            Text(b.name, maxLines: 2, textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+            const SizedBox(height: 2),
+            Text(
+              on ? DateFormat('d MMM').format(DateTime.parse(earned[b.id]!)) : 'Locked',
+              style: TextStyle(fontSize: 11, color: context.muted),
+            ),
+          ]),
+        ).animate().fadeIn(delay: (30 * i).ms).slideY(begin: 0.1);
+      },
+    );
+    final habits = kBadges.where((b) => !b.game).toList();
+    final game = kBadges.where((b) => b.game).toList();
+    int count(List<BadgeDef> list) => list.where((b) => earned.containsKey(b.id)).length;
     return Scaffold(
       appBar: AppBar(title: Text('Badges  ${earned.length}/${kBadges.length}')),
-      body: GridView.builder(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 140, mainAxisSpacing: 12, crossAxisSpacing: 12, childAspectRatio: 0.78),
-        itemCount: kBadges.length,
-        itemBuilder: (context, i) {
-          final b = kBadges[i];
-          final on = earned.containsKey(b.id);
-          return BBCard(
-            onTap: () => showBadgeDetails(context, ref, b, earned[b.id]),
-            padding: const EdgeInsets.all(10),
-            child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-              BadgeIcon(badge: b, earned: on, size: 60),
-              const SizedBox(height: 8),
-              Text(b.name, maxLines: 2, textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
-              const SizedBox(height: 2),
-              Text(
-                on ? DateFormat('d MMM').format(DateTime.parse(earned[b.id]!)) : 'Locked',
-                style: TextStyle(fontSize: 11, color: context.muted),
-              ),
-            ]),
-          ).animate().fadeIn(delay: (30 * i).ms).slideY(begin: 0.1);
-        },
-      ),
+      body: CustomScrollView(slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
+          sliver: SliverToBoxAdapter(child: SectionTitle('Habits  ${count(habits)}/${habits.length}')),
+        ),
+        SliverPadding(padding: const EdgeInsets.symmetric(horizontal: 16), sliver: grid(habits)),
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+          sliver: SliverToBoxAdapter(
+            child: SectionTitle(
+              'Scroll Stopper  ${count(game)}/${game.length}',
+              trailing: TextButton(onPressed: () => context.push('/game'), child: const Text('Play')),
+            ),
+          ),
+        ),
+        SliverPadding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 24), sliver: grid(game)),
+      ]),
     );
   }
 }

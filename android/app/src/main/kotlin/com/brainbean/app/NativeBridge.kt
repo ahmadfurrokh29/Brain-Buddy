@@ -66,6 +66,7 @@ class NativeBridge(private val activity: Activity, messenger: BinaryMessenger) {
     }
 
     private fun handle(call: MethodCall): Any? = when (call.method) {
+        "takeRoute" -> MainActivity.pendingRoute.also { MainActivity.pendingRoute = null }
         "vibrate" -> {
             vibrate(call.argument<String>("kind") ?: "tick")
             true

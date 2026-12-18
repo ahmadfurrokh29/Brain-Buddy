@@ -609,6 +609,7 @@ class ReelCounterService : AccessibilityService() {
             "firm" -> overlays.showFirmLock(
                 watched, allowance, config.firmWaitLeft(FIRM_WAIT_SEC),
                 onClose = { safe("lockClose") { goHome() } },
+                onPlay = { playGame() },
                 onAskReason = { askReason { reason -> config.firmReadyAt = 0; allowMore(5, "firm", reason) } },
             )
             "hard" -> {
@@ -619,6 +620,7 @@ class ReelCounterService : AccessibilityService() {
             else -> overlays.showGentleLock(
                 watched, allowance,
                 onClose = { safe("lockClose") { goHome() } },
+                onPlay = { playGame() },
                 onMore = { safe("gentleMore") { allowMore(5, "gentle_plus5") } },
             )
         }
@@ -648,6 +650,7 @@ class ReelCounterService : AccessibilityService() {
             "firm" -> overlays.showFirmLock(
                 appWatched, appAllowance, config.firmWaitLeft(FIRM_WAIT_SEC), appName = name,
                 onClose = { safe("lockClose") { goHome() } },
+                onPlay = { playGame() },
                 onAskReason = { askReason { reason -> config.firmReadyAt = 0; allowMoreInApp(pkg, 5, "app_firm", reason) } },
             )
             "hard" -> {
@@ -658,6 +661,7 @@ class ReelCounterService : AccessibilityService() {
             else -> overlays.showGentleLock(
                 appWatched, appAllowance, appName = name,
                 onClose = { safe("lockClose") { goHome() } },
+                onPlay = { playGame() },
                 onMore = { safe("appGentle") { allowMoreInApp(pkg, 5, "app_gentle_plus5") } },
             )
         }
@@ -673,6 +677,7 @@ class ReelCounterService : AccessibilityService() {
             "You reached your $name limit. Its reels stay locked $whenText. Other apps, messages and stories still work.",
             config.emergencyLeft(),
             onClose = { safe("lockClose") { goHome() } },
+            onPlay = { playGame() },
             onEmergency = {
                 safe("appEmergency") {
                     config.useEmergency()
@@ -698,6 +703,7 @@ class ReelCounterService : AccessibilityService() {
             "You reached your reel limit. Reels stay locked $whenText. Messages and stories still work.",
             config.emergencyLeft(),
             onClose = { safe("lockClose") { goHome() } },
+            onPlay = { playGame() },
             onEmergency = {
                 safe("emergency") {
                     config.useEmergency()
@@ -777,6 +783,7 @@ class ReelCounterService : AccessibilityService() {
             "Your ${s.name.lowercase()} schedule blocks reels until $time. Messages and stories still work.",
             config.emergencyLeft(),
             onClose = { safe("lockClose") { goHome() } },
+            onPlay = { playGame() },
             onEmergency = {
                 safe("scheduleEmergency") {
                     config.useEmergency()
@@ -845,6 +852,20 @@ class ReelCounterService : AccessibilityService() {
     private fun goHome() {
         leaveOnPurpose()
         performGlobalAction(GLOBAL_ACTION_HOME)
+    }
+
+    /**
+     * "Play Scroll Stopper instead" on a lock: leave the reels and open the game in Brain Bean. Nothing is
+     * unlocked; a Firm lock's wait keeps running, as it's saved as a time.
+     */
+    private fun playGame() = safe("playGame") {
+        leaveOnPurpose()
+        overlays.hideCounter()
+        startActivity(
+            Intent(this, com.brainbean.app.MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                .putExtra(com.brainbean.app.MainActivity.EXTRA_ROUTE, "/game?from=lock"),
+        )
     }
 
     /** The user left the reels (Home, "Close app", screen off): don't re-enter that app while it closes. */
