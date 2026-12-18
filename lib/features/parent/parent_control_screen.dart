@@ -32,7 +32,7 @@ class ParentControlScreen extends ConsumerWidget {
             const SectionTitle('Phones you manage', trailing: ProTag()),
             devices.when(
               loading: () => const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator())),
-              error: (e, _) => BBCard(child: Text('Could not load your phones. Check your internet.', style: TextStyle(color: context.muted))),
+              error: (e, _) => BBCard(child: Text(problemText(e), style: TextStyle(color: context.muted))),
               data: (list) => Column(children: [
                 for (final d in list) _DeviceTile(device: d),
                 if (list.isEmpty)

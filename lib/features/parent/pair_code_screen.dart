@@ -64,7 +64,8 @@ class _PairCodeScreenState extends ConsumerState<PairCodeScreen> {
       });
       _sub = _repo.watchCode(code).listen(_onCode);
     } catch (e) {
-      if (mounted) setState(() => _error = e is ParentControlException ? e.message : 'Could not make a code. Check your internet.');
+      debugPrint('BrainBuddy pairing code failed: $e');
+      if (mounted) setState(() => _error = problemText(e));
     }
   }
 

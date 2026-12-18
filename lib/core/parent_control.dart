@@ -101,6 +101,16 @@ class LinkedDevice {
 String dayKeyOf(DateTime d) =>
     '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
+/// A plain message for a failed parent-control request.
+String problemText(Object e) {
+  if (e is ParentControlException) return e.message;
+  if (e is FirebaseException) {
+    if (e.code == 'unavailable') return 'No internet connection. Please try again.';
+    if (e.code == 'permission-denied') return "Parent control isn't available right now. Please try again later.";
+  }
+  return 'Something went wrong. Please try again.';
+}
+
 class ParentControlException implements Exception {
   final String message;
   const ParentControlException(this.message);
@@ -142,7 +152,10 @@ class ParentControlRepo {
         });
         return code;
       } on FirebaseException catch (e) {
-        if (e.code != 'permission-denied') rethrow; // taken by someone else: try another
+        if (e.code != 'permission-denied') throw ParentControlException(problemText(e));
+        // Refused: either another phone is using this number (try another), or the server refuses codes at all.
+        final taken = await _codes.doc(code).get().then((d) => d.exists, onError: (_) => false);
+        if (!taken) throw ParentControlException(problemText(e));
       }
     }
     throw const ParentControlException('Could not make a code. Please try again.');
