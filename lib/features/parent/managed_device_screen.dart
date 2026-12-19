@@ -6,6 +6,7 @@ import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 import '../limits/limits_editor.dart';
 import '../limits/limits_screen.dart' show LimitsBody;
+import 'name_dialog.dart';
 import 'parent_control_screen.dart' show lastSeenText;
 
 /// On the parent's phone: one child's phone. The same Limits screen as the parent's own, but every change
@@ -46,19 +47,7 @@ class ManagedDeviceScreen extends ConsumerWidget {
   }
 
   Future<void> _rename(BuildContext context, WidgetRef ref, LinkedDevice d) async {
-    final name = TextEditingController(text: d.deviceName);
-    final chosen = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Rename phone'),
-        content: TextField(controller: name, autofocus: true, maxLength: 30, textCapitalization: TextCapitalization.sentences),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(context, name.text.trim()), child: const Text('Save')),
-        ],
-      ),
-    );
-    name.dispose();
+    final chosen = await showNameDialog(context, title: 'Rename phone', initial: d.deviceName);
     if (chosen == null || chosen.isEmpty) return;
     try {
       await ref.read(parentControlRepoProvider).rename(d.childUid, chosen);

@@ -8,6 +8,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import '../../core/parent_control.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
+import 'name_dialog.dart';
 import 'pair_code_screen.dart' show kPairQrPrefix;
 
 /// On the parent's phone: type or scan the child's code, wait for the child to allow it, name the phone.
@@ -98,23 +99,7 @@ class _AddDeviceScreenState extends ConsumerState<AddDeviceScreen> {
   }
 
   Future<void> _nameIt(PairCode c) async {
-    final name = TextEditingController(text: "${c.childName}'s phone");
-    final chosen = await showDialog<String>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => AlertDialog(
-        title: const Text('Linked! Name this phone'),
-        content: TextField(
-          controller: name,
-          autofocus: true,
-          maxLength: 30,
-          textCapitalization: TextCapitalization.sentences,
-          decoration: const InputDecoration(hintText: "e.g. Ali's phone"),
-        ),
-        actions: [FilledButton(onPressed: () => Navigator.pop(context, name.text.trim()), child: const Text('Save'))],
-      ),
-    );
-    name.dispose();
+    final chosen = await showNameDialog(context, title: 'Linked! Name this phone', initial: "${c.childName}'s phone", canCancel: false);
     if (chosen != null && chosen.isNotEmpty) {
       try {
         await _repo.rename(c.childUid, chosen);
