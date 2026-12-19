@@ -51,8 +51,13 @@ class SessionRepo {
   /// This phone takes the account. The old phone (if any) sees it, saves, and signs out.
   Future<void> claim() async {
     final me = await bridge.deviceInfo();
-    await _doc.set({'deviceId': me.id, 'deviceName': me.name, 'since': FieldValue.serverTimestamp(), 'handedOff': false});
     await bridge.setSessionHeld(true);
+    // Never blocks sign-in: offline, the write goes out when the phone is back online.
+    try {
+      await _doc
+          .set({'deviceId': me.id, 'deviceName': me.name, 'since': FieldValue.serverTimestamp(), 'handedOff': false})
+          .timeout(const Duration(seconds: 8));
+    } catch (_) {}
   }
 
   /// True once the old phone has saved its data and signed out; false after [timeout].
