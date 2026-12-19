@@ -18,16 +18,23 @@ object CloudBackup {
     private const val ESTABLISHED_DAYS = 3
     private var lastRun = 0L
 
-    /** [onDone] reports whether the upload reached the cloud (sign-out waits for it before clearing the phone). */
+    /**
+     * Saves online at most every 30 minutes, and only if something changed (a counted reel or a setting).
+     * [force] saves now (new day, sign-out, handing the account to another phone).
+     * [onDone] reports whether the upload reached the cloud (sign-out waits for it before clearing the phone).
+     */
     fun backup(context: Context, force: Boolean = false, onDone: ((Boolean) -> Unit)? = null) {
         val now = System.currentTimeMillis()
-        if (!force && now - lastRun < MIN_GAP_MS) return
         val config = Config(context)
+        if (!force && (!config.needsSave || now - maxOf(lastRun, config.savedAt) < MIN_GAP_MS)) return
         val user = try { FirebaseAuth.getInstance().currentUser } catch (_: Exception) { null }
-        if (user == null || user.isAnonymous) { onDone?.invoke(false); return }
+        // Only the phone that holds the account saves: a phone that just signed in mustn't overwrite the backup
+        // before it has taken the account over and restored it.
+        if (user == null || user.isAnonymous || !SessionGuard.held(context)) { onDone?.invoke(false); return }
         lastRun = now
 
         val db = Db.get(context)
+        val startedAt = now
         val today = config.today(now)
         // First time for this account: everything. Afterwards: from the last uploaded day (it may have grown) to today.
         val from = if (config.lastBackupUid == user.uid) config.lastBackupDay else ""
@@ -39,12 +46,12 @@ object CloudBackup {
         when {
             config.settingsSettledUid == user.uid || db.localDayCount() >= ESTABLISHED_DAYS -> {
                 config.settingsSettledUid = user.uid
-                upload(config, db, user.uid, userDoc, days, today, withSettings = true, onDone)
+                upload(config, db, user.uid, userDoc, days, today, withSettings = true, startedAt, onDone)
             }
             else -> settingsDoc.get()
                 .addOnSuccessListener { snap ->
                     if (!snap.exists()) config.settingsSettledUid = user.uid
-                    upload(config, db, user.uid, userDoc, days, today, withSettings = !snap.exists(), onDone)
+                    upload(config, db, user.uid, userDoc, days, today, withSettings = !snap.exists(), startedAt, onDone)
                 }
                 .addOnFailureListener {
                     Log.w("BrainBuddy", "Cloud backup: could not check settings: ${it.message}")
@@ -61,6 +68,7 @@ object CloudBackup {
         days: List<String>,
         today: String,
         withSettings: Boolean,
+        startedAt: Long,
         onDone: ((Boolean) -> Unit)?,
     ) {
         val batch = FirebaseFirestore.getInstance().batch()
@@ -80,6 +88,8 @@ object CloudBackup {
                 if (writes < 400) {
                     config.lastBackupDay = today
                     config.lastBackupUid = uid
+                    // Changes made while uploading stay unsaved and go next time.
+                    config.savedAt = startedAt
                 }
                 onDone?.invoke(true)
             }

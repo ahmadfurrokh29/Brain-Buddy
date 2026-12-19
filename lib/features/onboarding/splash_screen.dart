@@ -6,7 +6,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/providers.dart';
+import '../../core/session.dart';
 import '../../core/startup.dart';
+import '../settings/account_section.dart' show clearAppAfterLeaving, movedToRoute;
 import '../../theme/app_theme.dart';
 
 /// The splash: exactly the picture Android shows while Brain Bean starts, so both look like one screen.
@@ -40,10 +42,29 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
       Future<void>.delayed(Duration(milliseconds: max(0, _total - since))),
     ]);
     if (!mounted) return;
+    final bridge = ref.read(bridgeProvider);
+    // Another phone took the account while Brain Bean was closed: this phone already saved and signed out.
+    final movedTo = await bridge.takeSignedOutBy().catchError((_) => null);
+    if (!mounted) return;
+    if (movedTo != null) {
+      clearAppAfterLeaving(ref);
+      return context.go(movedToRoute(movedTo));
+    }
     if (!ref.read(onboardingDoneProvider)) return context.go('/welcome');
     // Signing in is required: someone who skipped it in an older version signs in before going on.
     final user = FirebaseAuth.instance.currentUser;
     if (user == null || user.isAnonymous) return context.go('/setup/sign-in');
+    // One phone at a time: if another phone holds the account, this one saves and leaves.
+    final other = await ref.read(sessionRepoProvider).checkOnStart().catchError((_) => null);
+    if (!mounted) return;
+    if (other != null) {
+      await bridge.handOverNow(other);
+      await FirebaseAuth.instance.authStateChanges().firstWhere((u) => u == null).timeout(const Duration(seconds: 20), onTimeout: () => null);
+      await bridge.takeSignedOutBy().catchError((_) => null);
+      if (!mounted) return;
+      clearAppAfterLeaving(ref);
+      return context.go(movedToRoute(other));
+    }
     // Opened from a lock screen's "Play Scroll Stopper instead": the game, on top of Home.
     final route = await ref.read(bridgeProvider).takeRoute().catchError((_) => null);
     if (!mounted) return;

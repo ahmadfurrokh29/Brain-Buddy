@@ -16,20 +16,25 @@ import java.util.Locale
  * Only counts are shared: never which reels, apps or times.
  */
 object SquadSync {
-    private const val MIN_GAP_MS = 60_000L
+    /** Squad counts go up at most every 30 minutes (and at once on a new day or after joining). */
+    private const val MIN_GAP_MS = 30 * 60_000L
     private var lastSync = 0L
+
+    /** A reel was counted since the last sync (true at start, so a restarted counter syncs once). */
+    @Volatile var pending = true
 
     /** Squads the user joined, saved by the app after sign-in. */
     fun squadIds(config: Config): List<String> = config.squadIds
 
     fun sync(context: Context, force: Boolean = false) {
         val now = System.currentTimeMillis()
-        if (!force && now - lastSync < MIN_GAP_MS) return
+        if (!force && (!pending || now - lastSync < MIN_GAP_MS)) return
         val config = Config(context)
         val ids = squadIds(config)
         val user = try { FirebaseAuth.getInstance().currentUser } catch (_: Exception) { null } ?: return
-        if (ids.isEmpty()) return
+        if (ids.isEmpty() || !SessionGuard.held(context)) return
         lastSync = now
+        pending = false
 
         val db = Db.get(context)
         val today = config.today(now)

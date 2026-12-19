@@ -23,6 +23,7 @@ import com.brainbean.app.core.CountBus
 import com.brainbean.app.core.Db
 import com.brainbean.app.core.HourlyLimit
 import com.brainbean.app.core.ManagedSync
+import com.brainbean.app.core.SessionGuard
 import com.brainbean.app.core.CloudBackup
 import com.brainbean.app.core.SquadSync
 import com.brainbean.app.core.TargetApps
@@ -123,6 +124,7 @@ class ReelCounterService : AccessibilityService() {
         main.post(tick)
         registerSystemEvents()
         ManagedSync.start(this)
+        SessionGuard.start(this)
         CountBus.emit()
     }
 
@@ -523,9 +525,10 @@ class ReelCounterService : AccessibilityService() {
         notifier.onCount(watched, allowance)
         BrainWidgetProvider.refresh(this)
         CountBus.emit()
-        SquadSync.sync(this)
-        ManagedSync.report(this)
-        CloudBackup.backup(this)
+        // Saved online every 30 minutes at most (see onTick); here they only learn that something changed.
+        config.markChanged()
+        SquadSync.pending = true
+        ManagedSync.pending = true
         enforceLimits()
     }
 
@@ -932,7 +935,17 @@ class ReelCounterService : AccessibilityService() {
 
     // ---------------------------------------------------------------- every second
 
+    private var lastSaveCheck = 0L
+
     private fun onTick() {
+        // Once a minute: anything changed and 30 minutes since the last save? Then save online.
+        val nowMs = System.currentTimeMillis()
+        if (nowMs - lastSaveCheck >= 60_000L) {
+            lastSaveCheck = nowMs
+            CloudBackup.backup(this)
+            SquadSync.sync(this)
+            ManagedSync.report(this)
+        }
         val pkg = reelsPkg ?: return
         val now = System.currentTimeMillis()
         val activePkg = rootInActiveWindow?.packageName?.toString()
@@ -972,6 +985,7 @@ class ReelCounterService : AccessibilityService() {
             // Daily check-in with the squads, even on a day without reels: the squad clean-up only removes
             // people whose app hasn't checked in for 30 days, never someone who simply stopped watching.
             SquadSync.sync(this, force = true)
+            ManagedSync.report(this, force = true)
             day = today
             counted.clear()
             recentReels.clear()

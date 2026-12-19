@@ -24,6 +24,7 @@ import com.brainbean.app.core.Config
 import com.brainbean.app.core.CountBus
 import com.brainbean.app.core.Db
 import com.brainbean.app.core.ManagedSync
+import com.brainbean.app.core.SessionGuard
 import com.brainbean.app.core.SquadSync
 import com.brainbean.app.core.TargetApps
 import com.brainbean.app.service.ReelCounterService
@@ -41,6 +42,7 @@ class NativeBridge(private val activity: Activity, messenger: BinaryMessenger) {
 
     init {
         ManagedSync.start(activity)
+        SessionGuard.start(activity)
         MethodChannel(messenger, "brain_buddy/native").setMethodCallHandler { call, result ->
             // Answers once the upload has finished, so signing out never clears counts that aren't in the cloud yet.
             if (call.method == "backupAndWait") {
@@ -81,6 +83,22 @@ class NativeBridge(private val activity: Activity, messenger: BinaryMessenger) {
         }
         // The settings a parent's phone starts from when it links this phone.
         "parentSettings" -> config.parentMap()
+        // One phone at a time.
+        "deviceInfo" -> mapOf("id" to SessionGuard.deviceId(activity), "name" to SessionGuard.deviceName(), "held" to SessionGuard.held(activity))
+        "setSessionHeld" -> {
+            SessionGuard.setHeld(activity, call.arguments as Boolean)
+            true
+        }
+        "takeSignedOutBy" -> SessionGuard.takeSignedOutBy(activity)
+        // This phone never held the account and another phone does: leave, saving what this phone has first.
+        "handOverNow" -> {
+            val uid = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid
+            if (uid != null) {
+                SessionGuard.setHeld(activity, true) // so its data may be saved on the way out
+                SessionGuard.handOver(activity, uid, call.argument<String>("newPhone") ?: "another phone")
+            }
+            true
+        }
         "takeRoute" -> MainActivity.pendingRoute.also { MainActivity.pendingRoute = null }
         "vibrate" -> {
             vibrate(call.argument<String>("kind") ?: "tick")
@@ -215,6 +233,8 @@ class NativeBridge(private val activity: Activity, messenger: BinaryMessenger) {
     }
 
     private fun afterDataChange() {
+        // Saved online if 30 minutes have passed (the counter checks again every minute otherwise).
+        CloudBackup.backup(activity)
         ReelCounterService.instance?.reload()
         BrainWidgetProvider.refresh(activity)
         CountBus.emit()

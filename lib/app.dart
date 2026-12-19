@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import 'package:firebase_messaging/firebase_messaging.dart';
 
+import 'core/app_data.dart';
 import 'core/nudges.dart';
 import 'core/providers.dart';
 import 'core/squads.dart';
@@ -35,7 +36,7 @@ final _router = GoRouter(
   routes: [
     GoRoute(path: '/splash', builder: (_, _) => const SplashScreen()),
     GoRoute(path: '/welcome', builder: (_, _) => const WelcomeScreen()),
-    GoRoute(path: '/setup/sign-in', builder: (_, _) => const SignInScreen()),
+    GoRoute(path: '/setup/sign-in', builder: (_, state) => SignInScreen(movedTo: state.uri.queryParameters['movedTo'])),
     GoRoute(
       path: '/setup/apps',
       builder: (_, state) => SetupAppsScreen(restored: state.uri.queryParameters['restored'] == '1'),
@@ -77,10 +78,14 @@ class _BrainBuddyAppState extends ConsumerState<BrainBuddyApp> {
   void initState() {
     super.initState();
     // Coming back from Android settings or a reel app: refresh counts and permission status.
-    _lifecycle = AppLifecycleListener(onResume: () {
-      refreshAll(ref);
-      _openAskedRoute();
-    });
+    _lifecycle = AppLifecycleListener(
+      onResume: () {
+        refreshAll(ref);
+        _openAskedRoute();
+      },
+      // Game records and badges go to the native settings, so the next online save includes them.
+      onHide: () => pushAppData(ref.read(prefsProvider), ref.read(bridgeProvider)).catchError((Object e) => debugPrint('BrainBuddy app data: $e')),
+    );
     // Firebase finishes starting behind the splash screen; these need it.
     firebaseReady.then((_) {
       if (mounted) _listenToFirebase();

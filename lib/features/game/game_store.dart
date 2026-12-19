@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/app_data.dart';
 import '../../core/providers.dart';
 import '../../core/squads.dart';
 import '../../widgets/common.dart';
@@ -90,6 +91,34 @@ class GameStore {
   bool get muted => prefs.getBool(_muted) ?? false;
   Future<void> setMuted(bool v) => prefs.setBool(_muted, v);
 
+  /// Records saved online with the settings, so a new phone gets them back (not today's plays or the mute switch).
+  static Map<String, Object?> exportRecords(SharedPreferences prefs) => {
+        for (final k in [_best, _week, _weekBest, _runs, _healthy, _clean]) k: prefs.get(k),
+      };
+
+  /// Brings records back from the cloud. Keeps whichever is better when this phone already has its own.
+  static Future<void> importRecords(SharedPreferences prefs, Map<String, Object?> m) async {
+    Future<void> better(String k) async {
+      final v = m[k];
+      if (v is! num) return;
+      final mine = prefs.get(k);
+      if (mine is num && mine >= v) return;
+      // Times are decimals, counts are whole numbers, whatever shape the cloud sent them in.
+      k == _best || k == _weekBest ? await prefs.setDouble(k, v.toDouble()) : await prefs.setInt(k, v.toInt());
+    }
+
+    for (final k in [_best, _runs, _healthy]) {
+      await better(k);
+    }
+    if (m[_clean] == true) await prefs.setBool(_clean, true);
+    // The week's best only counts in its own week.
+    final week = m[_week];
+    if (week is String && week == (prefs.getString(_week) ?? week)) {
+      await prefs.setString(_week, week);
+      await better(_weekBest);
+    }
+  }
+
   /// Sign-out and account deletion clear the phone.
   static Future<void> clear(SharedPreferences prefs) async {
     for (final k in keys) {
@@ -115,6 +144,8 @@ class GameStatsNotifier extends Notifier<GameStats> {
     final weekBefore = state.weekBestSeconds;
     final best = await _store.recordRun(r);
     refresh();
+    // New records are saved online with the settings.
+    pushAppData(ref.read(prefsProvider), ref.read(bridgeProvider)).catchError((Object e) => debugPrint('BrainBuddy app data: $e'));
     // A new best this week: the squads see it next to the reel counts.
     if (state.weekBestSeconds > weekBefore) {
       ref.read(squadsRepoProvider).reportGameBest(state.weekBestSeconds).catchError((Object e) => debugPrint('BrainBuddy game best: $e'));

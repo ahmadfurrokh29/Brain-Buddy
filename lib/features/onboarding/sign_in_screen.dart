@@ -3,12 +3,15 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/badges.dart';
 import '../../core/models.dart';
 import '../../core/providers.dart';
 import '../../core/squads.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/brain_buddy.dart';
 import '../../widgets/common.dart';
+import '../game/game_store.dart';
+import 'take_over.dart';
 
 /// Signs in with Google and brings back the account's cloud backup. Used by setup, Settings and Squads.
 /// Returns how many days of history came back, or null if signing in failed or was cancelled
@@ -22,6 +25,22 @@ Future<int?> signInWithGoogleFlow(BuildContext context, WidgetRef ref) async {
     if (context.mounted) showSnack(context, signInErrorMessage(e));
     return null;
   }
+  // One phone at a time: take the account to this phone (asks first if another phone holds it).
+  if (!context.mounted) return null;
+  TakeOver take;
+  try {
+    take = await takeOverAccount(context, ref);
+  } catch (e) {
+    debugPrint('BrainBuddy take-over failed: $e');
+    take = (ok: false, note: null);
+    if (context.mounted) showSnack(context, "Couldn't sign in on this phone. Check your internet and try again.");
+  }
+  if (!take.ok) {
+    await repo.signOut();
+    // A parent's settings may have arrived while deciding: this phone isn't the account's phone.
+    await ref.read(bridgeProvider).applyManaged(null);
+    return null;
+  }
   var days = 0;
   try {
     days = await repo.restoreAfterSignIn();
@@ -30,14 +49,22 @@ Future<int?> signInWithGoogleFlow(BuildContext context, WidgetRef ref) async {
     // Signed in anyway; the backup can still be restored later and new days are backed up as usual.
     debugPrint('BrainBuddy restore after sign-in failed: $e');
   }
-  if (context.mounted && days > 0) showSnack(context, 'Welcome back! Restored $days days of history ✅');
+  ref.invalidate(gameStatsProvider);
+  ref.invalidate(badgesProvider);
+  if (context.mounted && take.note != null) {
+    showSnack(context, take.note!);
+  } else if (context.mounted && days > 0) {
+    showSnack(context, 'Welcome back! Restored $days days of history ✅');
+  }
   return days;
 }
 
 /// Setup: sign in with Google. Required: the account holds the user's history (backed up automatically).
 /// Also where the app lands after signing out or deleting the account.
 class SignInScreen extends ConsumerStatefulWidget {
-  const SignInScreen({super.key});
+  /// Set when this phone was signed out because the account is now used on another phone.
+  final String? movedTo;
+  const SignInScreen({super.key, this.movedTo});
 
   @override
   ConsumerState<SignInScreen> createState() => _SignInScreenState();
@@ -73,6 +100,17 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
       body: SafeArea(
         top: false,
         child: ListView(padding: const EdgeInsets.fromLTRB(24, 0, 24, 24), children: [
+          if (widget.movedTo != null) ...[
+            BBCard(
+              color: BB.sun.withValues(alpha: 0.18),
+              child: Text(
+                'You were signed out because your account is now used on ${widget.movedTo}. '
+                'Brain Bean works on one phone at a time. Sign in to use it here again.',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
           const Center(child: BrainBuddy(mood: Mood.fresh, size: 130)).animate().fadeIn().scale(begin: const Offset(0.9, 0.9)),
           const SizedBox(height: 20),
           Text('Keep your progress safe', style: t.headlineMedium, textAlign: TextAlign.center)

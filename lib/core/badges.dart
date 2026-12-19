@@ -121,6 +121,24 @@ class BadgeStore {
     }
   }
 
+  /// Saved online with the settings, so a new phone doesn't celebrate old badges again.
+  static Map<String, Object?> export(SharedPreferences prefs) => {
+        'earned': prefs.getString(_earnedKey),
+        'seen': prefs.getStringList(_seenKey),
+        'init': prefs.getBool(_initKey),
+      };
+
+  /// Adds badges from the cloud to this phone's (earned dates and "seen" are merged, never removed).
+  static Future<void> import(SharedPreferences prefs, Map<String, Object?> m) async {
+    final store = BadgeStore(prefs);
+    final cloudEarned = m['earned'] is String ? (jsonDecode(m['earned'] as String) as Map).cast<String, String>() : const <String, String>{};
+    final earned = {...cloudEarned, ...store.earned};
+    await prefs.setString(_earnedKey, jsonEncode(earned));
+    final seen = (m['seen'] as List?)?.map((e) => e.toString()) ?? const <String>[];
+    await prefs.setStringList(_seenKey, {...store.seen, ...seen}.toList());
+    if (m['init'] == true) await prefs.setBool(_initKey, true);
+  }
+
   static Future<void> clear(SharedPreferences prefs) async {
     await prefs.remove(_earnedKey);
     await prefs.remove(_seenKey);

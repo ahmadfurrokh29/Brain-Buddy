@@ -7,6 +7,9 @@ import 'package:go_router/go_router.dart';
 import '../../core/haptics.dart';
 import '../../core/parent_control.dart';
 import '../../core/providers.dart';
+import '../../core/session.dart';
+import '../../core/squads.dart';
+import '../settings/account_section.dart' show clearAppAfterLeaving, movedToRoute;
 
 /// Bottom navigation for the main tabs. Switching tabs fades the new tab in and rises it slightly.
 class MainShell extends ConsumerStatefulWidget {
@@ -27,6 +30,29 @@ class _MainShellState extends ConsumerState<MainShell> with SingleTickerProvider
     ref.listenManual(myLinkProvider, (_, next) {
       if (next.hasValue) _syncLink(next.value);
     }, fireImmediately: true);
+    // Another phone took the account while the app was open: this phone has saved and signed out.
+    ref.listenManual(authUserProvider, (prev, next) async {
+      if (prev?.value == null || !next.hasValue || next.value != null) return;
+      final movedTo = await ref.read(bridgeProvider).takeSignedOutBy();
+      if (movedTo == null || !mounted) return;
+      clearAppAfterLeaving(ref);
+      context.go(movedToRoute(movedTo));
+    });
+    // The old phone was offline when this one took the account and has now sent what it had: bring in the days
+    // this phone has no counts for.
+    ref.listenManual(sessionProvider, (_, next) async {
+      final s = next.value;
+      final at = s?.handedOffAt;
+      if (s == null || !s.handedOff || at == null) return;
+      final importedAt = ref.read(prefsProvider).getInt(kImportedAtKey) ?? 0;
+      if (at.millisecondsSinceEpoch <= importedAt) return;
+      try {
+        await ref.read(squadsRepoProvider).restoreFromCloud(withSettings: false);
+        refreshAll(ref);
+      } catch (e) {
+        debugPrint('BrainBuddy late hand-over: $e');
+      }
+    });
   }
 
   @override

@@ -116,6 +116,9 @@ class _DeviceTile extends StatelessWidget {
               Text('Today: ${device.todayWatched} of ${c.budget} reels', style: TextStyle(color: context.muted)),
               Text(seen == null ? 'Not reported yet' : 'Last update ${lastSeenText(seen)}',
                   style: TextStyle(color: context.muted, fontSize: 12)),
+              if (device.switchTo != null)
+                const Text('Wants to move to a new phone: tap to answer',
+                    style: TextStyle(color: BB.coral, fontWeight: FontWeight.w800, fontSize: 12)),
             ]),
           ),
           const Icon(Icons.chevron_right_rounded),

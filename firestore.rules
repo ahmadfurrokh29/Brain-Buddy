@@ -97,6 +97,15 @@ service cloud.firestore {
       }
     }
 
+    // One phone at a time: which phone holds the account. Only the account's owner reads or writes it.
+    match /sessions/{uid} {
+      allow read, delete: if signedIn() && request.auth.uid == uid;
+      allow create, update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['deviceId', 'deviceName', 'since', 'handedOff', 'handedOffAt'])
+        && request.resource.data.deviceId is string && request.resource.data.deviceId.size() <= 64
+        && request.resource.data.deviceName is string && request.resource.data.deviceName.size() <= 80;
+    }
+
     // ---------------------------------------------------------------- parent control
 
     // Pairing code shown on a child's phone for 10 minutes. A parent's phone looks it up by its number and
@@ -144,15 +153,17 @@ service cloud.firestore {
         && code(request.resource.data.code).childUid == childUid
         && code(request.resource.data.code).parentUid == request.resource.data.parentUid;
 
-      // The parent changes the limits and the phone's name; the child's phone reports only its reel total.
+      // The parent changes the limits and the phone's name, and allows a move to a new phone; the child's phone
+      // reports only its reel total, and asks to move to a new phone.
       allow update: if signedIn() && (
         (resource.data.parentUid == request.auth.uid
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['config', 'deviceName', 'configAt'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['config', 'deviceName', 'configAt', 'switchApproved', 'switchRequest'])
           && request.resource.data.config is map
           && request.resource.data.deviceName is string && request.resource.data.deviceName.size() <= 40)
         || (request.auth.uid == childUid
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['today', 'todayDay', 'seenAt'])
-          && request.resource.data.today is int && request.resource.data.today >= 0));
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['today', 'todayDay', 'seenAt', 'switchRequest'])
+          && (!('today' in request.resource.data) || (request.resource.data.today is int && request.resource.data.today >= 0))
+          && (!('switchRequest' in request.resource.data) || request.resource.data.switchRequest is map)));
 
       // Only the parent can stop managing the phone.
       allow delete: if signedIn() && resource.data.parentUid == request.auth.uid;

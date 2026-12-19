@@ -10,6 +10,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../features/game/game_store.dart';
+import 'app_data.dart';
 import 'native_bridge.dart';
 import 'nudges.dart';
 import 'providers.dart';
@@ -126,11 +127,15 @@ String signInErrorMessage(Object e) {
 }
 
 /// Sign-in and Squads, backed by Firebase Auth and Firestore.
+/// When the cloud history was last brought to this phone (a late hand-over from an old phone brings more).
+const kImportedAtKey = 'session.importedAt';
+
 class SquadsRepo {
   final FirebaseAuth auth;
   final FirebaseFirestore db;
   final NativeBridge bridge;
-  SquadsRepo(this.auth, this.db, this.bridge);
+  final SharedPreferences? prefs;
+  SquadsRepo(this.auth, this.db, this.bridge, [this.prefs]);
 
   static bool _googleReady = false;
 
@@ -297,6 +302,7 @@ class SquadsRepo {
   Future<void> signOut() async {
     final uid = user?.uid;
     if (uid != null) await forgetPushToken(uid);
+    await releaseSession();
     await bridge.setConfigRaw({'squadIds': <String>[]});
     await auth.signOut();
     try {
@@ -304,15 +310,29 @@ class SquadsRepo {
     } catch (_) {}
   }
 
+  /// Signing out on purpose frees the account, so the next phone signs in without being asked to take it over.
+  Future<void> releaseSession() async {
+    final uid = user?.uid;
+    final me = await bridge.deviceInfo();
+    await bridge.setSessionHeld(false);
+    if (uid == null) return;
+    try {
+      final doc = db.collection('sessions').doc(uid);
+      final d = await doc.get();
+      if (d.data()?['deviceId'] == me.id) await doc.delete();
+    } catch (e) {
+      debugPrint('BrainBuddy release session: $e');
+    }
+  }
+
   // ---------------------------------------------------------------- cloud backup
 
-  /// Right after signing in: brings the account's cloud backup to this phone, then backs this phone up.
-  /// History only fills days this phone has no reels for, so it is always safe. Settings are restored only on a
-  /// fresh phone (under 3 days of its own history); an established phone keeps its own.
+  /// Right after signing in (and taking the account over): brings the account's cloud backup to this phone,
+  /// then backs this phone up. History only fills days this phone has no reels for, so it is always safe.
+  /// Only one phone holds the account, so the backed-up settings are the account's latest: always restored.
   /// Returns how many days came back (0 when there was no backup).
   Future<int> restoreAfterSignIn() async {
-    final fresh = await bridge.localDays() < 3;
-    final days = await restoreFromCloud(withSettings: fresh);
+    final days = await restoreFromCloud();
     await bridge.backupNow();
     return days;
   }
@@ -323,6 +343,7 @@ class SquadsRepo {
     final days = await userDoc.collection('days').get();
     final summaries = days.docs.map((d) => Map<String, dynamic>.of(d.data())..remove('updatedAt')).toList();
     final count = summaries.isEmpty ? 0 : await bridge.importSummaries(jsonEncode(summaries));
+    await prefs?.setInt(kImportedAtKey, DateTime.now().millisecondsSinceEpoch);
     if (!withSettings) return count;
     final settings = (await userDoc.collection('backup').doc('settings').get()).data()?['config'] as Map?;
     if (settings != null) {
@@ -332,6 +353,9 @@ class SquadsRepo {
         for (final e in settings.entries)
           if (!skip.contains(e.key)) e.key as String: e.value,
       });
+      // Game records and badges travel with the settings.
+      final p = prefs;
+      if (p != null) await importAppData(p, settings['appData']);
     }
     // This phone now has the backed-up settings, so its later changes may update the cloud copy.
     await bridge.settingsRestored();
@@ -342,6 +366,7 @@ class SquadsRepo {
   /// lets an app delete a login that signed in minutes ago, which would mean signing in again):
   /// it leaves every squad, deletes the nickname, cloud backup, push address and nudge notes, then the login.
   Future<void> deleteAccount() async {
+    await releaseSession();
     final idToken = await user!.getIdToken();
     final client = HttpClient();
     try {
@@ -418,7 +443,7 @@ class SquadException implements Exception {
 }
 
 final squadsRepoProvider = Provider<SquadsRepo>(
-  (ref) => SquadsRepo(FirebaseAuth.instance, FirebaseFirestore.instance, ref.watch(bridgeProvider)),
+  (ref) => SquadsRepo(FirebaseAuth.instance, FirebaseFirestore.instance, ref.watch(bridgeProvider), ref.watch(prefsProvider)),
 );
 
 /// The signed-in Google user, or null. An old guest login counts as signed out (it is removed at start-up).

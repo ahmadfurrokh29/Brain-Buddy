@@ -23,6 +23,20 @@ class NativeBridge {
         'config': config,
       }))!);
 
+  /// This install's id and the phone's name, and whether this phone holds the signed-in account.
+  Future<({String id, String name, bool held})> deviceInfo() async {
+    final m = (await _method.invokeMethod<Map>('deviceInfo'))!;
+    return (id: m['id'] as String, name: m['name'] as String, held: m['held'] as bool? ?? false);
+  }
+
+  Future<void> setSessionHeld(bool held) => _method.invokeMethod('setSessionHeld', held);
+
+  /// The phone that took the account, if this phone was signed out because of it (asked once).
+  Future<String?> takeSignedOutBy() => _method.invokeMethod<String>('takeSignedOutBy');
+
+  /// Saves this phone's data, then signs out and clears it: another phone holds the account.
+  Future<void> handOverNow(String newPhone) => _method.invokeMethod('handOverNow', {'newPhone': newPhone});
+
   /// The settings a parent's phone starts from when it links this phone.
   Future<Map<String, Object?>> parentSettings() async =>
       Map<String, Object?>.from((await _method.invokeMethod<Map>('parentSettings'))!);

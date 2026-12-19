@@ -40,7 +40,13 @@ class ManagedDeviceScreen extends ConsumerWidget {
             ? const Center(child: Text('This phone is no longer linked.'))
             : ProviderScope(
                 overrides: [limitsEditorProvider.overrideWithValue(ChildLimitsEditor(ref.read(parentControlRepoProvider), childUid))],
-                child: LimitsBody(c: d.limits, header: _DeviceHeader(device: d)),
+                child: LimitsBody(
+                  c: d.limits,
+                  header: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    if (d.switchTo != null) _SwitchRequest(device: d),
+                    _DeviceHeader(device: d),
+                  ]),
+                ),
               ),
       ),
     );
@@ -75,6 +81,46 @@ class ManagedDeviceScreen extends ConsumerWidget {
     } catch (_) {
       if (context.mounted) showSnack(context, 'Could not stop managing. Check your internet.');
     }
+  }
+}
+
+/// The child signed in on a new phone and asks to move the account there.
+class _SwitchRequest extends ConsumerWidget {
+  final LinkedDevice device;
+  const _SwitchRequest({required this.device});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final repo = ref.read(parentControlRepoProvider);
+    Future<void> answer(Future<void> Function() f) async {
+      try {
+        await f();
+      } catch (_) {
+        if (context.mounted) showSnack(context, 'That didn\'t work. Check your internet and try again.');
+      }
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: BBCard(
+        color: BB.sun.withValues(alpha: 0.2),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('${device.childName} wants to use Brain Bean on a new phone',
+              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+          const SizedBox(height: 4),
+          Text('New phone: ${device.switchTo}. If you allow it, the new phone gets these limits and '
+              '${device.deviceName} is signed out.'),
+          const SizedBox(height: 12),
+          Row(children: [
+            Expanded(
+              child: OutlinedButton(onPressed: () => answer(() => repo.denySwitch(device.childUid)), child: const Text("Don't allow")),
+            ),
+            const SizedBox(width: 10),
+            Expanded(child: FilledButton(onPressed: () => answer(() => repo.allowSwitch(device)), child: const Text('Allow'))),
+          ]),
+        ]),
+      ),
+    );
   }
 }
 

@@ -271,6 +271,24 @@ class Config(context: Context) {
         prefs.edit().putInt(key, prefs.getInt(key, 0) + 1).apply()
     }
 
+    // ---------------------------------------------------------------- saving online
+
+    /** When something worth saving online last changed: a setting, a counted reel, game records or badges. */
+    var changedAt: Long
+        get() = prefs.getLong("changedAt", 0L)
+        set(v) = prefs.edit().putLong("changedAt", v).apply()
+
+    /** When the last successful cloud save started. */
+    var savedAt: Long
+        get() = prefs.getLong("savedAt", 0L)
+        set(v) = prefs.edit().putLong("savedAt", v).apply()
+
+    fun markChanged() { changedAt = System.currentTimeMillis() }
+    val needsSave get() = changedAt > savedAt
+
+    /** Game records and seen badges from the app (JSON), saved online with the settings for a new phone. */
+    val appData get() = prefs.getString("appData", "") ?: ""
+
     /** Last day already uploaded; days after it (and it, since it may have grown) are uploaded next time. */
     var lastBackupDay: String
         get() = prefs.getString("lastBackupDay", "") ?: ""
@@ -400,6 +418,7 @@ class Config(context: Context) {
         "hourlyEnabled" to hourlyEnabled,
         "hourlyLimit" to hourlyLimit,
         "managedBy" to managedBy,
+        "appData" to appData,
         "activeSchedule" to (activeSchedule()?.let { mapOf("id" to it.id, "name" to it.name, "until" to it.until) } ?: emptyMap<String, Any>()),
     )
 
@@ -408,6 +427,13 @@ class Config(context: Context) {
      * During an active Hard lock, changes that would loosen it are refused here, not just hidden in the UI.
      */
     fun apply(values: Map<*, *>, fromParent: Boolean = false) {
+        val before = prefs.all.toMap()
+        applyValues(values, fromParent)
+        // Only a real change needs saving online (the app re-sends unchanged values often).
+        if (prefs.all != before) markChanged()
+    }
+
+    private fun applyValues(values: Map<*, *>, fromParent: Boolean) {
         val locked = !fromParent && (isHardLocked() || activeSchedule() != null)
         val e = prefs.edit()
         for ((k, v) in values) {
@@ -431,6 +457,7 @@ class Config(context: Context) {
                 "lockMode", "hardDuration" -> e.putString(k as String, v as String)
                 "schedules" -> (v as String).let { if (fromParent || keepsActiveSchedule(it)) e.putString("schedules", it) }
                 "appBudgets" -> e.putString("appBudgets", v as String)
+                "appData" -> e.putString("appData", v as String)
                 "squadIds" -> e.putStringSet("squadIds", (v as List<*>).map { it.toString() }.toSet())
                 "showSkimmed", "ignoreAds", "floatingCounter", "autoHideCounter", "intentPause", "warn50", "warn80", "warn100" ->
                     e.putBoolean(k as String, v as Boolean)

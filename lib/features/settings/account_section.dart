@@ -13,6 +13,18 @@ import '../game/game_store.dart';
 import '../onboarding/sign_in_screen.dart' show signInWithGoogleFlow;
 import '../squads/squads_screen.dart' show ProfileForm;
 
+/// The app's own data goes with the account when this phone signs out (the native side clears the rest).
+void clearAppAfterLeaving(WidgetRef ref) {
+  ref.read(onboardingDoneProvider.notifier).reset();
+  BadgeStore.clear(ref.read(prefsProvider));
+  GameStore.clear(ref.read(prefsProvider)).then((_) => ref.invalidate(gameStatsProvider));
+  ref.read(prefsProvider).remove(kImportedAtKey);
+  refreshAll(ref);
+}
+
+/// Where a phone goes after another phone took its account.
+String movedToRoute(String phone) => Uri(path: '/setup/sign-in', queryParameters: {'movedTo': phone}).toString();
+
 /// Settings → Account: nickname, sign out, delete. (Signing in is required, so the signed-out row only shows
 /// for a moment while leaving.)
 /// Cloud backup is automatic while signed in, so it has no switch.
@@ -125,10 +137,7 @@ class _AccountSectionState extends ConsumerState<AccountSection> {
 
   /// After signing out or deleting the account the phone is empty: back to the sign-in page.
   void _leave() {
-    ref.read(onboardingDoneProvider.notifier).reset();
-    BadgeStore.clear(ref.read(prefsProvider));
-    GameStore.clear(ref.read(prefsProvider)).then((_) => ref.invalidate(gameStatsProvider));
-    refreshAll(ref);
+    clearAppAfterLeaving(ref);
     if (mounted) context.go('/setup/sign-in');
   }
 

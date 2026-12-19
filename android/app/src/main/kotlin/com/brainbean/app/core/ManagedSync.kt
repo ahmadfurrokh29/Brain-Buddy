@@ -14,7 +14,11 @@ import com.google.firebase.firestore.ListenerRegistration
  * counter keeps this running). Also reports today's reel total to the parent: only the number.
  */
 object ManagedSync {
-    private const val MIN_REPORT_GAP_MS = 60_000L
+    /** The child's count goes to the parent at most every 30 minutes (and at once on a new day). */
+    private const val MIN_REPORT_GAP_MS = 30 * 60_000L
+
+    /** A reel was counted since the last report. */
+    @Volatile var pending = true
 
     private var listening: ListenerRegistration? = null
     private var listeningUid: String? = null
@@ -63,7 +67,7 @@ object ManagedSync {
         }
         val wasManaged = config.isManaged
         apply(context, parentUid, snap.getString("parentName") ?: "Parent", snap.get("config") as? Map<*, *>)
-        // Report once when the link starts; after that only new reels report (at most once a minute).
+        // Report once when the link starts; after that every 30 minutes if reels were counted.
         if (!wasManaged) report(context, force = true)
     }
 
@@ -75,15 +79,16 @@ object ManagedSync {
         CountBus.emit()
     }
 
-    /** Sends today's reel total to the parent's phone, at most once a minute (and at once on a new day). */
+    /** Sends today's reel total to the parent's phone: every 30 minutes if reels were counted, at once if [force]. */
     fun report(context: Context, force: Boolean = false) {
         val config = Config(context)
-        if (!config.isManaged) return
+        if (!config.isManaged || !SessionGuard.held(context)) return
         val uid = try { FirebaseAuth.getInstance().currentUser?.uid } catch (_: Exception) { null } ?: return
         val now = System.currentTimeMillis()
         val day = config.today(now)
-        if (!force && day == lastReportedDay && now - lastReport < MIN_REPORT_GAP_MS) return
+        if (!force && day == lastReportedDay && (!pending || now - lastReport < MIN_REPORT_GAP_MS)) return
         lastReport = now
+        pending = false
         lastReportedDay = day
         val data = mapOf(
             "today" to Db.get(context).watchedCount(day),

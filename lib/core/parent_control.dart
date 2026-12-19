@@ -64,7 +64,17 @@ class LinkedDevice {
   final String todayDay;
   final DateTime? seenAt;
 
+  /// The child signed in on a new phone and asks to move there: that phone's name (null when not asking).
+  final String? switchTo;
+  final String? switchToId;
+
+  /// The new phone the parent allowed (its install id).
+  final String? switchApproved;
+
   const LinkedDevice({
+    this.switchTo,
+    this.switchToId,
+    this.switchApproved,
     required this.childUid,
     required this.parentUid,
     required this.parentName,
@@ -88,6 +98,9 @@ class LinkedDevice {
       today: (m['today'] as num?)?.toInt() ?? 0,
       todayDay: m['todayDay'] as String? ?? '',
       seenAt: (m['seenAt'] as Timestamp?)?.toDate(),
+      switchTo: (m['switchRequest'] as Map?)?['deviceName'] as String?,
+      switchToId: (m['switchRequest'] as Map?)?['deviceId'] as String?,
+      switchApproved: m['switchApproved'] as String?,
     );
   }
 
@@ -248,6 +261,29 @@ class ParentControlRepo {
       });
 
   Future<void> rename(String childUid, String name) => _links.doc(childUid).update({'deviceName': name});
+
+  /// The parent lets the child's account move to the phone that asked.
+  Future<void> allowSwitch(LinkedDevice d) =>
+      _links.doc(d.childUid).update({'switchApproved': d.switchToId, 'switchRequest': FieldValue.delete()});
+
+  Future<void> denySwitch(String childUid) => _links.doc(childUid).update({'switchRequest': FieldValue.delete()});
+
+  /// On the child's new phone: ask the parent to allow moving the account here.
+  Future<void> askToSwitch({required String deviceId, required String deviceName}) => _links.doc(_uid).update({
+        'switchRequest': {'deviceId': deviceId, 'deviceName': deviceName, 'at': FieldValue.serverTimestamp()},
+      });
+
+  Future<void> cancelSwitch() => _links.doc(_uid).update({'switchRequest': FieldValue.delete()});
+
+  /// The child's link as this (new) phone sees it, including the parent's answer.
+  Stream<LinkedDevice?> watchOwnLink() =>
+      _links.doc(_uid).snapshots().where((d) => !d.metadata.hasPendingWrites).map((d) => d.exists ? LinkedDevice.fromDoc(d) : null);
+
+  /// Is this account managed by a parent? (asked from a new phone before it takes the account)
+  Future<LinkedDevice?> ownLink() async {
+    final d = await _links.doc(_uid).get();
+    return d.exists ? LinkedDevice.fromDoc(d) : null;
+  }
 
   /// Stops managing the phone. Its rules stay, but the child can change them again.
   Future<void> unlink(String childUid) => _links.doc(childUid).delete();
