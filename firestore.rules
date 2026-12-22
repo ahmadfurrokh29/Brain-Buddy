@@ -174,7 +174,7 @@ service cloud.firestore {
       allow delete: if signedIn() && resource.data.parentUid == request.auth.uid;
 
       // Alerts for the parent: the child's phone creates them (the clock was changed, counting was turned
-      // off, a sign-in on another phone), never changes them, so an id can only be used once. Only the Worker
+      // off, its settings were blocked, a sign-in on another phone), never changes them, so an id can only be used once. Only the Worker
       // marks them as pushed. Only the parent reads them.
       match /alerts/{alertId} {
         function parentUid() {
@@ -183,8 +183,9 @@ service cloud.firestore {
         allow read, delete: if signedIn() && request.auth.uid == parentUid();
         allow create: if signedIn() && request.auth.uid == childUid
           && exists(/databases/$(database)/documents/links/$(childUid))
-          && request.resource.data.keys().hasOnly(['type', 'atMs', 'createdAt', 'byMs', 'zone', 'reason', 'fromMs', 'toMs', 'phone'])
-          && request.resource.data.type in ['clock', 'countingOff', 'switch']
+          && request.resource.data.keys().hasOnly(['type', 'atMs', 'createdAt', 'byMs', 'zone', 'reason', 'fromMs', 'toMs', 'phone', 'page'])
+          && request.resource.data.type in ['clock', 'countingOff', 'switch', 'settings']
+          && (!('page' in request.resource.data) || request.resource.data.page in ['appInfo', 'accessibility', 'permissions', 'uninstall', 'store'])
           && request.resource.data.atMs is int
           && (!('reason' in request.resource.data) || request.resource.data.reason in ['switchedOff', 'notRunning', 'missedRestart'])
           && (!('phone' in request.resource.data) || (request.resource.data.phone is string && request.resource.data.phone.size() <= 40));

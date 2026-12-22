@@ -192,7 +192,7 @@ class ManagedBanner extends StatelessWidget {
             child: Text(
               pausedUntil > 0
                   ? "Managed by $parent, who paused parent control ${pausedUntilText(pausedUntil, parent: parent)}: "
-                      "no limits for now. Reels are still counted."
+                      "no limits or locks for now, and reels are still counted. These settings stay as $parent set them."
                   : "Managed by $parent. Your limits are set from $parent's phone.",
               style: const TextStyle(fontWeight: FontWeight.w700),
             ),

@@ -38,6 +38,9 @@ void main() {
     expect(a({'type': 'countingOff', 'reason': 'switchedOff'}).text, "Reel counting was turned off (Brain Bean's accessibility switch).");
     expect(a({'type': 'countingOff', 'reason': 'notRunning'}).text, 'Reel counting has stopped running.');
     expect(a({'type': 'switch', 'phone': 'Samsung A52'}).text, 'Tried to sign in on another phone (Samsung A52).');
+    expect(a({'type': 'settings', 'page': 'accessibility'}).text,
+        "Tried to open Brain Bean's accessibility switch (which turns counting off). It was blocked.");
+    expect(a({'type': 'settings', 'page': 'uninstall'}).text, 'Tried to uninstall Brain Bean. It was blocked.');
     expect(durationText(25 * 60000), '25 minutes');
     expect(durationText(3 * 3600000 + 600000), '3 hours');
   });

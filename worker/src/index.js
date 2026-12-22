@@ -19,7 +19,7 @@
 //
 // POST /alert { alertId } (same Authorization header, from a child's phone) tells the parent who manages
 // that phone about an alert the phone saved at links/{uid}/alerts/{alertId}: the clock was changed,
-// counting was turned off, or someone tried to sign in on another phone. Each alert is pushed once, and a
+// counting was turned off, Brain Bean's settings were blocked, or someone tried to sign in on another phone. Each alert is pushed once, and a
 // phone can trigger at most 6 pushes an hour.
 //
 // The Firebase service-account key lives only here, as the secret FIREBASE_SERVICE_ACCOUNT.
@@ -153,18 +153,27 @@ async function parentAlert(request, env, ctx) {
       getDoc(fs(ratePath), auth),
     ]);
     const parentUid = link?.fields?.parentUid?.stringValue;
-    if (!parentUid || !alert) return json({ error: 'not found' }, 404);
+    if (!parentUid || !alert) {
+      console.log('alert: no link or alert', uid, alertId, Boolean(parentUid), Boolean(alert));
+      return json({ error: 'not found' }, 404);
+    }
     if (alert.fields?.pushedAt) return json({ ok: true, already: true });
 
     const now = Date.now();
     const recent = (rate?.fields?.times?.arrayValue?.values ?? [])
       .map((v) => Number(v.integerValue ?? 0))
       .filter((t) => now - t < WINDOW_MS);
-    if (recent.length >= ALERTS_PER_WINDOW) return json({ error: 'too many' }, 429);
+    if (recent.length >= ALERTS_PER_WINDOW) {
+      console.log('alert: hourly limit reached', uid);
+      return json({ error: 'too many' }, 429);
+    }
 
     const tokenDoc = await getDoc(fs(`fcmTokens/${parentUid}`), auth);
     const pushToken = tokenDoc?.fields?.token?.stringValue;
-    if (!pushToken) return json({ error: 'parent has no notifications' }, 404);
+    if (!pushToken) {
+      console.log('alert: parent has no push address', parentUid);
+      return json({ error: 'parent has no notifications' }, 404);
+    }
 
     const phone = link.fields?.deviceName?.stringValue || 'Your child\'s phone';
     const send = await fetch(`https://fcm.googleapis.com/v1/projects/${projectId}/messages:send`, {
@@ -181,6 +190,7 @@ async function parentAlert(request, env, ctx) {
     });
     if (!send.ok) {
       const err = await send.text();
+      console.log('alert: push failed', send.status, err.slice(0, 300));
       if (send.status === 404 || err.includes('UNREGISTERED')) {
         ctx.waitUntil(fetch(fs(`fcmTokens/${parentUid}`), { method: 'DELETE', headers: auth }));
         return json({ error: 'parent has no notifications' }, 404);
@@ -220,6 +230,16 @@ export function alertText(f) {
         case 'missedRestart': return "Brain Bean wasn't running for a while. The phone may have been restarted in safe mode.";
         default: return 'Reel counting has stopped running.';
       }
+    case 'settings': {
+      const page = {
+        appInfo: "Brain Bean's App info (where it can be stopped or uninstalled)",
+        accessibility: "Brain Bean's accessibility switch (which turns counting off)",
+        permissions: "Brain Bean's permissions",
+        uninstall: 'uninstall Brain Bean',
+        store: "Brain Bean's Play Store page (to uninstall it)",
+      }[f.page?.stringValue] ?? "Brain Bean's settings";
+      return `Tried to ${page.startsWith('uninstall') ? '' : 'open '}${page}. It was blocked.`;
+    }
     case 'switch': {
       const phone = f.phone?.stringValue;
       return `Tried to sign in on another phone${phone ? ` (${phone})` : ''}. Open Brain Bean to allow or refuse it.`;

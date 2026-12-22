@@ -69,9 +69,28 @@ class CountingCheck : JobService() {
                 }
                 else -> "notRunning"
             }
-            val now = TrustedClock.now(ctx)
+            reportOff(ctx, reason)
+        }
+
+        /** Tells the parent counting is off: once, until it has been back on. */
+        fun reportOff(ctx: Context, reason: String) {
+            val p = prefs(ctx)
+            if (p.getBoolean("reported", false)) return
             p.edit().putBoolean("reported", true).apply()
+            val now = TrustedClock.now(ctx)
             ParentAlerts.queue(ctx, "off-$now", mapOf("type" to "countingOff", "reason" to reason, "atMs" to now))
+        }
+
+        /**
+         * The child tried to open one of Brain Bean's protected pages ([page]). At most one alert per page every
+         * 30 minutes: the alert id is the same within those 30 minutes, so repeats are dropped.
+         */
+        fun settingsBlocked(ctx: Context, page: String) {
+            val now = TrustedClock.now(ctx)
+            ParentAlerts.queue(
+                ctx, "settings-$page-${now / (30 * 60_000L)}",
+                mapOf("type" to "settings", "page" to page, "atMs" to now),
+            )
         }
 
         /** Counting is running: the next time it's off is a new alert. */

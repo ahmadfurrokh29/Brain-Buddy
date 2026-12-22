@@ -259,6 +259,15 @@ class _AlertsCardState extends ConsumerState<_AlertsCard> {
     ref.read(parentControlRepoProvider).markAlertsSeen(widget.device).catchError((Object _) {});
   }
 
+  Future<void> _clear(List<ParentAlert> alerts) async {
+    try {
+      await ref.read(parentControlRepoProvider).clearAlerts(widget.device.childUid, alerts);
+      if (mounted) setState(() => _new = 0);
+    } catch (e) {
+      if (mounted) showSnack(context, problemText(e));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final alerts = ref.watch(parentAlertsProvider(widget.device.childUid)).value ?? const <ParentAlert>[];
@@ -269,14 +278,20 @@ class _AlertsCardState extends ConsumerState<_AlertsCard> {
       child: BBCard(
         color: _new > 0 ? BB.coral.withValues(alpha: 0.08) : null,
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
-            const Text('Alerts', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-            if (_new > 0)
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                decoration: BoxDecoration(color: BB.coral, borderRadius: BorderRadius.circular(10)),
-                child: Text('$_new new', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12)),
-              ),
+          Row(children: [
+            Expanded(
+              child: Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                const Text('Alerts', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                if (_new > 0)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    decoration: BoxDecoration(color: BB.coral, borderRadius: BorderRadius.circular(10)),
+                    child: Text('$_new new', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12)),
+                  ),
+              ]),
+            ),
+            // Alerts stay as a history until cleared.
+            TextButton(onPressed: () => _clear(alerts), child: const Text('Clear')),
           ]),
           const SizedBox(height: 4),
           for (var i = 0; i < shown.length; i++) _AlertRow(alert: shown[i], isNew: i < _new),

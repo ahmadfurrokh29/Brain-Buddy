@@ -18,11 +18,14 @@ object SettingsGuard {
         "com.hihonor.systemmanager", "com.oneplus.security", "com.transsion.phonemaster",
     )
 
-    /** Uninstall prompts and permission pages: Brain Bean's name anywhere on them is enough. */
-    private val NAME_ANYWHERE = setOf(
+    /** Uninstall prompts: Brain Bean's name anywhere on them is enough. */
+    private val INSTALLERS = setOf(
         "com.android.packageinstaller", "com.google.android.packageinstaller", "com.samsung.android.packageinstaller",
-        "com.miui.packageinstaller", "com.android.permissioncontroller", "com.google.android.permissioncontroller",
+        "com.miui.packageinstaller",
     )
+
+    /** Permission pages: the same. */
+    private val PERMISSIONS = setOf("com.android.permissioncontroller", "com.google.android.permissioncontroller")
 
     /** Buttons that only an app's own info page has. */
     private val APP_INFO_BUTTONS = setOf(
@@ -37,33 +40,47 @@ object SettingsGuard {
         var texts = 0
         var nameNearTop = false
         var nameAnywhere = false
+        /** The counter's own name ("Brain Bean reel counter"), which titles its accessibility page. */
+        var serviceName = false
         var appInfoButton = false
         var uninstall = false
         var switches = 0
     }
 
-    /** True when the screen [root] (from app [pkg]) is one of Brain Bean's protected pages. */
-    fun isProtected(root: AccessibilityNodeInfo, pkg: String, appName: String): Boolean {
+    /**
+     * Which of Brain Bean's protected pages the screen [root] (from app [pkg]) is, or null: "uninstall",
+     * "permissions", "store", "appInfo" or "accessibility". [names] are Brain Bean's name and the counter's.
+     */
+    fun protectedPage(root: AccessibilityNodeInfo, pkg: String, names: Names): String? {
         val seen = Seen()
-        look(root, appName, seen)
+        look(root, names, seen)
         return when {
-            pkg in NAME_ANYWHERE -> seen.nameAnywhere
-            pkg == "com.android.vending" -> seen.nameAnywhere && seen.uninstall
+            pkg in INSTALLERS -> "uninstall".takeIf { seen.nameAnywhere }
+            pkg in PERMISSIONS -> "permissions".takeIf { seen.nameAnywhere }
+            pkg == "com.android.vending" -> "store".takeIf { seen.nameAnywhere && seen.uninstall }
             // Its own page: the name as its title (among the first texts on screen), with app-info buttons or a
             // few switches (the accessibility switch, "Display over other apps"…). A list of apps isn't.
-            else -> seen.nameNearTop && (seen.appInfoButton || seen.switches in 1..6)
+            !seen.nameNearTop -> null
+            seen.appInfoButton -> "appInfo"
+            seen.switches in 1..6 -> if (seen.serviceName) "accessibility" else "permissions"
+            else -> null
         }
     }
 
-    private fun look(node: AccessibilityNodeInfo, appName: String, seen: Seen) {
+    /** Brain Bean's name and its counter's name, as they're shown on screen. */
+    class Names(val app: String, val service: String)
+
+    private fun look(node: AccessibilityNodeInfo, names: Names, seen: Seen) {
         if (++seen.nodes > MAX_NODES) return
         val shown = node.text?.toString()?.trim()
         val text = shown?.takeIf { it.isNotEmpty() } ?: node.contentDescription?.toString()?.trim()
         if (!shown.isNullOrEmpty()) seen.texts++
         if (!text.isNullOrEmpty()) {
             val lower = text.lowercase()
-            if (text.equals(appName, ignoreCase = true)) {
+            val isService = text.equals(names.service, ignoreCase = true)
+            if (isService || text.equals(names.app, ignoreCase = true)) {
                 seen.nameAnywhere = true
+                if (isService) seen.serviceName = true
                 // A page's title comes first ("App info", then the app's name): in a list it's further down.
                 if (seen.texts <= TITLE_TEXTS) seen.nameNearTop = true
             }
@@ -73,7 +90,7 @@ object SettingsGuard {
         if (node.className?.toString()?.contains("Switch") == true) seen.switches++
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
-            look(child, appName, seen)
+            look(child, names, seen)
         }
     }
 }

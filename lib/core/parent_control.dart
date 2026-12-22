@@ -198,6 +198,9 @@ class ParentAlert {
   final DateTime? to;
   final String? phone;
 
+  /// For a blocked settings page: which one ("appInfo", "accessibility", "permissions", "uninstall", "store").
+  final String? page;
+
   const ParentAlert({
     required this.id,
     required this.type,
@@ -208,6 +211,7 @@ class ParentAlert {
     this.from,
     this.to,
     this.phone,
+    this.page,
   });
 
   factory ParentAlert.fromMap(String id, Map<String, dynamic> m) {
@@ -222,6 +226,7 @@ class ParentAlert {
       from: time(m['fromMs']),
       to: time(m['toMs']),
       phone: m['phone'] as String?,
+      page: m['page'] as String?,
     );
   }
 
@@ -242,6 +247,16 @@ class ParentAlert {
           default:
             return 'Reel counting has stopped running.';
         }
+      case 'settings':
+        final what = switch (page) {
+          'appInfo' => "Brain Bean's App info (where it can be stopped or uninstalled)",
+          'accessibility' => "Brain Bean's accessibility switch (which turns counting off)",
+          'permissions' => "Brain Bean's permissions",
+          'uninstall' => 'uninstall Brain Bean',
+          'store' => "Brain Bean's Play Store page (to uninstall it)",
+          _ => "Brain Bean's settings",
+        };
+        return 'Tried to ${what.startsWith('uninstall') ? '' : 'open '}$what. It was blocked.';
       case 'switch':
         return 'Tried to sign in on another phone${phone != null ? ' ($phone)' : ''}.';
       default:
@@ -252,6 +267,7 @@ class ParentAlert {
   IconData get icon => switch (type) {
         'clock' => Icons.schedule_rounded,
         'switch' => Icons.phonelink_lock_rounded,
+        'settings' => Icons.lock_outline_rounded,
         _ => Icons.visibility_off_rounded,
       };
 }
@@ -482,6 +498,15 @@ class ParentControlRepo {
       .limit(30)
       .snapshots()
       .map((q) => [for (final d in q.docs) ParentAlert.fromMap(d.id, d.data())]);
+
+  /// Deletes alerts from the parent's list.
+  Future<void> clearAlerts(String childUid, List<ParentAlert> alerts) async {
+    final batch = db.batch();
+    for (final a in alerts) {
+      batch.delete(_links.doc(childUid).collection('alerts').doc(a.id));
+    }
+    await batch.commit();
+  }
 
   /// The parent has seen every alert so far.
   Future<void> markAlertsSeen(LinkedDevice d) => _links.doc(d.childUid).update({'alertsSeen': d.alertCount});

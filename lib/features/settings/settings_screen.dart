@@ -207,14 +207,19 @@ class _SettingsBody extends ConsumerWidget {
       builder: (context) => StatefulBuilder(
         builder: (context, setState) => SafeArea(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            for (final a in targets)
-              SwitchListTile(
-                secondary: AppBadge(name: a.name, pkg: a.pkg, size: 32),
-                title: Text(a.name),
-                subtitle: Text(a.installed ? 'Installed' : 'Not installed'),
-                value: selected.contains(a.name),
-                onChanged: (v) => setState(() => v ? selected.add(a.name) : selected.remove(a.name)),
-              ),
+            // The list scrolls on small screens (or with large text); Save stays in view below it.
+            Flexible(
+              child: ListView(shrinkWrap: true, children: [
+                for (final a in targets)
+                  SwitchListTile(
+                    secondary: AppBadge(name: a.name, pkg: a.pkg, size: 32),
+                    title: Text(a.name),
+                    subtitle: Text(a.installed ? 'Installed' : 'Not installed'),
+                    value: selected.contains(a.name),
+                    onChanged: (v) => setState(() => v ? selected.add(a.name) : selected.remove(a.name)),
+                  ),
+              ]),
+            ),
             Padding(
               padding: const EdgeInsets.all(16),
               child: FilledButton(onPressed: () => Navigator.pop(context, selected), child: const Text('Save')),

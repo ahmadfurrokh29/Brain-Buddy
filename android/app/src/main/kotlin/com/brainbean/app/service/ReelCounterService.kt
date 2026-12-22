@@ -265,6 +265,13 @@ class ReelCounterService : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onDestroy() {
+        // Turned off by hand (its switch is off now, which isn't so when Android restarts the counter):
+        // the parent hears about it straight away, not at the next hourly check.
+        safe("offAlert") {
+            if (::config.isInitialized && config.isGuarded() && !CountingCheck.isEnabled(this)) {
+                CountingCheck.reportOff(this, "switchedOff")
+            }
+        }
         main.removeCallbacksAndMessages(null)
         try { unregisterReceiver(systemEvents) } catch (_: Exception) {}
         try { unregisterReceiver(appInstalled) } catch (_: Exception) {}
@@ -611,7 +618,12 @@ class ReelCounterService : AccessibilityService() {
         serviceInfo = info
     }
 
-    private val appName by lazy { applicationInfo.loadLabel(packageManager).toString() }
+    private val guardNames by lazy {
+        SettingsGuard.Names(
+            app = applicationInfo.loadLabel(packageManager).toString(),
+            service = getString(com.brainbean.app.R.string.accessibility_label),
+        )
+    }
     private var guardScheduled = false
     private var guardBlockedAt = 0L
     private val guardCheck = Runnable { guardScheduled = false; safe("guard") { checkGuard() } }
@@ -629,20 +641,27 @@ class ReelCounterService : AccessibilityService() {
         val root = rootInActiveWindow ?: return
         val pkg = root.packageName?.toString() ?: return
         if (pkg !in SettingsGuard.PACKAGES) return
-        if (!SettingsGuard.isProtected(root, pkg, appName)) return
-        log("protected page in $pkg: going home")
+        val page = SettingsGuard.protectedPage(root, pkg, guardNames) ?: return
+        log("protected page ($page) in $pkg: going back")
         guardBlockedAt = SystemClock.uptimeMillis()
-        performGlobalAction(GLOBAL_ACTION_HOME)
+        // Back to the page before (the list of apps, the accessibility list…), not out of Settings altogether.
+        performGlobalAction(GLOBAL_ACTION_BACK)
+        CountingCheck.settingsBlocked(this, page)
         val parent = config.managedBy.ifEmpty { "your parent" }
-        overlays.showHardLock(
-            "Ask $parent",
-            "$parent manages Brain Bean on this phone, so its settings are locked. If something needs changing, " +
-                "$parent can pause parent control from their phone.",
-            emergencyLeft = 0,
-            onClose = {},
-            onEmergency = null,
-            closeLabel = "OK",
-        )
+        // After the Back has gone through, so the notice itself doesn't catch it.
+        main.postDelayed({
+            safe("guardNotice") {
+                overlays.showHardLock(
+                    "Ask $parent",
+                    "$parent manages Brain Bean on this phone, so its settings are locked. If something needs " +
+                        "changing, $parent can pause parent control from their phone.",
+                    emergencyLeft = 0,
+                    onClose = {},
+                    onEmergency = null,
+                    closeLabel = "OK",
+                )
+            }
+        }, 350)
     }
 
     /** The parent's link changed (linked, unlinked, paused or resumed): apply it to what's blocked now. */
