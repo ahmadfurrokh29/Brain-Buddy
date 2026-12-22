@@ -7,6 +7,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
+import com.brainbean.app.service.CountingCheck
 import com.brainbean.app.service.ReelCounterService
 
 /**
@@ -82,6 +83,8 @@ object ManagedSync {
         config.setManaged(parentUid, parentName)
         if (settings != null) config.applyFromParent(settings)
         if (pausedUntil != null) config.parentPausedUntil = pausedUntil
+        // The hourly "is counting on?" check, which tells the parent if it was turned off.
+        CountingCheck.schedule(context)
         // A pause starting or ending changes what the counter blocks right now.
         ReelCounterService.instance?.parentRulesChanged()
         CountBus.emit()

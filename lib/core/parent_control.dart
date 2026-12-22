@@ -1,12 +1,17 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart' show IconData, Icons;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import 'models.dart';
 import 'native_bridge.dart';
+import 'nudges.dart' show kNudgeWorkerUrl;
 import 'providers.dart';
 import 'squads.dart';
 
@@ -120,11 +125,17 @@ class LinkedDevice {
   /// Until when the parent paused parent control on this phone (ms; 0 = not paused).
   final int pausedUntil;
 
+  /// Alerts the child's phone has sent, and how many of them the parent has seen.
+  final int alertCount;
+  final int alertsSeen;
+
   const LinkedDevice({
     this.switchTo,
     this.switchToId,
     this.switchApproved,
     this.pausedUntil = 0,
+    this.alertCount = 0,
+    this.alertsSeen = 0,
     required this.childUid,
     required this.parentUid,
     required this.parentName,
@@ -152,6 +163,8 @@ class LinkedDevice {
       switchToId: (m['switchRequest'] as Map?)?['deviceId'] as String?,
       switchApproved: m['switchApproved'] as String?,
       pausedUntil: (m['pausedUntil'] as num?)?.toInt() ?? 0,
+      alertCount: (m['alertCount'] as num?)?.toInt() ?? 0,
+      alertsSeen: (m['alertsSeen'] as num?)?.toInt() ?? 0,
     );
   }
 
@@ -159,6 +172,9 @@ class LinkedDevice {
   AppConfig get limits => AppConfig.fromMap(config);
 
   bool get isPaused => DateTime.now().millisecondsSinceEpoch < pausedUntil;
+
+  /// Alerts the parent hasn't looked at yet.
+  int get unreadAlerts => max(0, alertCount - alertsSeen);
 
   /// Where the child's day starts (sent when the phones were linked; midnight for older links).
   int get dayStartHour => (config['dayStartHour'] as num?)?.toInt() ?? 0;
@@ -169,6 +185,95 @@ class LinkedDevice {
 
 String dayKeyOf(DateTime d) =>
     '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+/// Something that happened on a managed phone, for its parent: links/{childUid}/alerts/{id}.
+class ParentAlert {
+  final String id;
+  final String type;
+  final DateTime at;
+  final int byMs;
+  final bool zone;
+  final String? reason;
+  final DateTime? from;
+  final DateTime? to;
+  final String? phone;
+
+  const ParentAlert({
+    required this.id,
+    required this.type,
+    required this.at,
+    this.byMs = 0,
+    this.zone = false,
+    this.reason,
+    this.from,
+    this.to,
+    this.phone,
+  });
+
+  factory ParentAlert.fromMap(String id, Map<String, dynamic> m) {
+    DateTime? time(Object? v) => v is num ? DateTime.fromMillisecondsSinceEpoch(v.toInt()) : null;
+    return ParentAlert(
+      id: id,
+      type: m['type'] as String? ?? '',
+      at: time(m['atMs']) ?? DateTime.now(),
+      byMs: (m['byMs'] as num?)?.toInt() ?? 0,
+      zone: m['zone'] as bool? ?? false,
+      reason: m['reason'] as String?,
+      from: time(m['fromMs']),
+      to: time(m['toMs']),
+      phone: m['phone'] as String?,
+    );
+  }
+
+  /// What happened, in the same words as the notification (worker/src/index.js alertText), with times added.
+  String get text {
+    switch (type) {
+      case 'clock':
+        final what = zone ? 'time zone' : 'clock';
+        return 'The $what was changed (${durationText(byMs.abs())} ${byMs >= 0 ? 'forward' : 'back'}). '
+            'Limits still follow the real time.';
+      case 'countingOff':
+        switch (reason) {
+          case 'switchedOff':
+            return "Reel counting was turned off (Brain Bean's accessibility switch).";
+          case 'missedRestart':
+            final span = from != null && to != null ? ' from ${_when(from!)} to ${_when(to!)}' : ' for a while';
+            return "Brain Bean wasn't running$span. The phone may have been restarted in safe mode.";
+          default:
+            return 'Reel counting has stopped running.';
+        }
+      case 'switch':
+        return 'Tried to sign in on another phone${phone != null ? ' ($phone)' : ''}.';
+      default:
+        return 'Something changed on this phone.';
+    }
+  }
+
+  IconData get icon => switch (type) {
+        'clock' => Icons.schedule_rounded,
+        'switch' => Icons.phonelink_lock_rounded,
+        _ => Icons.visibility_off_rounded,
+      };
+}
+
+/// "1 day", "3 hours", "25 minutes" (same as the Worker).
+String durationText(int ms) {
+  final minutes = (ms / 60000).round();
+  String plural(int n, String w) => '$n $w${n == 1 ? '' : 's'}';
+  if (minutes >= 24 * 60 && minutes % (24 * 60) < 60) return plural((minutes / (24 * 60)).round(), 'day');
+  if (minutes >= 60) return plural((minutes / 60).round(), 'hour');
+  return plural(minutes, 'minute');
+}
+
+/// "4:10 PM" today, otherwise "Mon 4:10 PM".
+String _when(DateTime t, [DateTime? now]) {
+  final n = now ?? DateTime.now();
+  final sameDay = t.year == n.year && t.month == n.month && t.day == n.day;
+  return sameDay ? DateFormat.jm().format(t) : DateFormat('EEE').add_jm().format(t);
+}
+
+/// When an alert happened, for the alert list.
+String alertTimeText(DateTime t, {DateTime? now}) => _when(t, now);
 
 /// A plain message for a failed parent-control request.
 String problemText(Object e) {
@@ -327,10 +432,59 @@ class ParentControlRepo {
 
   Future<void> denySwitch(String childUid) => _links.doc(childUid).update({'switchRequest': FieldValue.delete()});
 
-  /// On the child's new phone: ask the parent to allow moving the account here.
-  Future<void> askToSwitch({required String deviceId, required String deviceName}) => _links.doc(_uid).update({
-        'switchRequest': {'deviceId': deviceId, 'deviceName': deviceName, 'at': FieldValue.serverTimestamp()},
-      });
+  /// On the child's new phone: ask the parent to allow moving the account here. The parent also gets an
+  /// alert, with a notification.
+  Future<void> askToSwitch({required String deviceId, required String deviceName}) async {
+    final link = _links.doc(_uid);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final alertId = 'switch-$now';
+    final phone = deviceName.length > 40 ? deviceName.substring(0, 40) : deviceName;
+    await (db.batch()
+          ..update(link, {
+            'switchRequest': {'deviceId': deviceId, 'deviceName': deviceName, 'at': FieldValue.serverTimestamp()},
+            'alertCount': FieldValue.increment(1),
+            'lastAlertAt': FieldValue.serverTimestamp(),
+          })
+          ..set(link.collection('alerts').doc(alertId), {
+            'type': 'switch',
+            'atMs': now,
+            'phone': phone,
+            'createdAt': FieldValue.serverTimestamp(),
+          }))
+        .commit();
+    unawaited(_pushAlert(alertId));
+  }
+
+  /// Asks the Worker to send the parent a notification about a saved alert. Without it the parent still
+  /// sees the alert in Brain Bean.
+  Future<void> _pushAlert(String alertId) async {
+    final client = HttpClient();
+    try {
+      final idToken = await auth.currentUser?.getIdToken();
+      if (idToken == null) return;
+      final req = await client.postUrl(Uri.parse('$kNudgeWorkerUrl/alert'));
+      req.headers
+        ..set(HttpHeaders.authorizationHeader, 'Bearer $idToken')
+        ..contentType = ContentType.json;
+      req.write(jsonEncode({'alertId': alertId}));
+      await (await req.close()).drain<void>();
+    } catch (_) {
+    } finally {
+      client.close();
+    }
+  }
+
+  /// The latest alerts from a child's phone, newest first.
+  Stream<List<ParentAlert>> alerts(String childUid) => _links
+      .doc(childUid)
+      .collection('alerts')
+      .orderBy('atMs', descending: true)
+      .limit(30)
+      .snapshots()
+      .map((q) => [for (final d in q.docs) ParentAlert.fromMap(d.id, d.data())]);
+
+  /// The parent has seen every alert so far.
+  Future<void> markAlertsSeen(LinkedDevice d) => _links.doc(d.childUid).update({'alertsSeen': d.alertCount});
 
   Future<void> cancelSwitch() => _links.doc(_uid).update({'switchRequest': FieldValue.delete()});
 
@@ -373,6 +527,14 @@ final myDevicesProvider = StreamProvider<List<LinkedDevice>>((ref) {
   ref.watch(authUserProvider);
   return ref.watch(parentControlRepoProvider).myDevices();
 });
+
+/// The parent's managed phones that have alerts the parent hasn't seen (for Home and the red dot in Settings).
+final unreadAlertDevicesProvider = Provider<List<LinkedDevice>>(
+  (ref) => [for (final d in ref.watch(myDevicesProvider).value ?? const <LinkedDevice>[]) if (d.unreadAlerts > 0) d],
+);
+
+final parentAlertsProvider =
+    StreamProvider.family<List<ParentAlert>, String>((ref, childUid) => ref.watch(parentControlRepoProvider).alerts(childUid));
 
 final linkedDeviceProvider =
     StreamProvider.family<LinkedDevice?, String>((ref, childUid) => ref.watch(parentControlRepoProvider).device(childUid));

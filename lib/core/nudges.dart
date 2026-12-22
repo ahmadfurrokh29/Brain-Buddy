@@ -47,6 +47,16 @@ Future<void> forgetPushToken(String uid) async {
   } catch (_) {}
 }
 
+/// A tapped notification's page (a parent alert opens the child's phone), kept while Brain Bean is still
+/// starting: the splash screen opens it once Home is up.
+String? pendingPushRoute;
+
+/// The page a notification should open, if it's one Brain Bean knows.
+String? pushRoute(RemoteMessage? m) {
+  final route = m?.data['route'];
+  return route is String && route.startsWith('/parent/device/') ? route : null;
+}
+
 enum NudgeResult { sent, tooSoon, friendHasNoNotifications, failed }
 
 /// Sends a 👋 to a squad friend through the Worker.

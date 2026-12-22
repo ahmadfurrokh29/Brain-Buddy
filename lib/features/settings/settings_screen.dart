@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../core/models.dart';
+import '../../core/parent_control.dart' show unreadAlertDevicesProvider;
 import '../../core/providers.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
@@ -144,7 +145,11 @@ class _SettingsBody extends ConsumerWidget {
             leading: const Icon(Icons.family_restroom_rounded, color: BB.mint),
             title: const Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [Text('Parent control'), ProTag()]),
             subtitle: Text(managed ? 'Managed by ${c.managedBy}' : "Manage a child's reel limits from your phone"),
-            trailing: const Icon(Icons.chevron_right_rounded),
+            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+              // New alerts from a phone this parent manages.
+              if (ref.watch(unreadAlertDevicesProvider).isNotEmpty) const CircleAvatar(radius: 5, backgroundColor: BB.coral),
+              const Icon(Icons.chevron_right_rounded),
+            ]),
             onTap: () => context.push('/parent'),
           ),
         ]),
@@ -263,7 +268,8 @@ class _SettingsBody extends ConsumerWidget {
             const Text('• Squads: your nickname, avatar and reel counts (this week and today) are shown to your squad. '
                 'Never which reels, apps or times.'),
             const Text('• Nudges: a push address, so squad friends can send you a nudge.'),
-            const Text('• Parent control: a parent who manages this phone sees its limits and today\'s reel total (only the number). '
+            const Text('• Parent control: a parent who manages this phone sees its limits, today\'s reel total (only the number) and alerts '
+                '(the clock was changed, counting was turned off, a sign-in on another phone). '
                 'On that phone Brain Bean also watches Settings and the Play Store, only to keep its own pages locked there.'),
             const Text('• Crash reports (you can turn them off): technical details when the app crashes.'),
             const SizedBox(height: 16),

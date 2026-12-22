@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/models.dart';
+import '../../core/parent_control.dart';
 import '../../core/providers.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/brain_buddy.dart';
@@ -26,6 +27,7 @@ class HomeScreen extends ConsumerWidget {
     final config = ref.watch(configProvider);
     final status = ref.watch(statusProvider).value;
     final streak = ref.watch(streakProvider).value ?? 0;
+    final alerting = ref.watch(unreadAlertDevicesProvider);
 
     if (!today.hasValue || !config.hasValue) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
@@ -55,6 +57,8 @@ class HomeScreen extends ConsumerWidget {
                 ],
               ),
               const SizedBox(height: 16),
+              // Parent control: something happened on a phone this parent manages.
+              for (final device in alerting) _AlertBanner(device: device),
               BBCard(
                 padding: const EdgeInsets.fromLTRB(16, 24, 16, 20),
                 child: Column(
@@ -333,4 +337,31 @@ Future<void> showPauseSheet(BuildContext context, WidgetRef ref) async {
     ),
   );
   if (minutes != null) await ref.read(configProvider.notifier).pause(minutes);
+}
+
+/// "⚠️ 2 new alerts from Ali's phone": opens that phone's page.
+class _AlertBanner extends StatelessWidget {
+  final LinkedDevice device;
+  const _AlertBanner({required this.device});
+
+  @override
+  Widget build(BuildContext context) {
+    final n = device.unreadAlerts;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: BBCard(
+        color: BB.coral.withValues(alpha: 0.12),
+        onTap: () => context.push('/parent/device/${device.childUid}'),
+        child: Row(children: [
+          const Text('⚠️', style: TextStyle(fontSize: 22)),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text('$n new alert${n == 1 ? '' : 's'} from ${device.deviceName}',
+                style: const TextStyle(fontWeight: FontWeight.w800)),
+          ),
+          const Icon(Icons.chevron_right_rounded),
+        ]),
+      ),
+    );
+  }
 }

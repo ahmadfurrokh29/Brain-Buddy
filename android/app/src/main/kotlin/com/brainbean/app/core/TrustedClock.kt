@@ -5,15 +5,13 @@ import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
 import android.provider.Settings
-import org.json.JSONArray
-import org.json.JSONObject
 import java.util.TimeZone
 import kotlin.math.abs
 
 /**
  * The time Brain Bean counts with. On a phone a parent manages, moving the phone's clock or time zone
  * (to start "tomorrow" early and get a fresh limit) is undone here: each change is measured against the
- * phone's uptime timer, which can't be set, and taken back off. The change is kept as a note for the parent.
+ * phone's uptime timer, which can't be set, and taken back off. The parent gets an alert (see [ParentAlerts]).
  * On every other phone this is simply the phone's clock.
  */
 object TrustedClock {
@@ -66,11 +64,12 @@ object TrustedClock {
         )
         if (counts(change)) {
             val skew = p.getLong("skew", 0L) + change
-            val note = JSONObject().put("at", wall - skew).put("byMs", change).put("zone", zoneChange != 0)
-            val notes = notes(context).put(note)
-            // A child changing the clock over and over shouldn't fill the phone: the latest 20 are enough.
-            while (notes.length() > 20) notes.remove(0)
-            p.edit().putLong("skew", skew).putString("notes", notes.toString()).apply()
+            p.edit().putLong("skew", skew).apply()
+            val at = wall - skew
+            ParentAlerts.queue(
+                context, "clock-$at",
+                mapOf("type" to "clock", "atMs" to at, "byMs" to change, "zone" to (zoneChange != 0)),
+            )
         }
         anchor(context)
     }
@@ -84,15 +83,6 @@ object TrustedClock {
 
     /** Big enough to be someone changing the clock, not the phone correcting itself. */
     fun counts(change: Long) = abs(change) >= MIN_CHANGE_MS
-
-    /** Clock changes not yet sent to the parent (each: at, byMs, zone). */
-    fun notes(context: Context): JSONArray = try {
-        JSONArray(prefs(context).getString("notes", "[]"))
-    } catch (_: Exception) {
-        JSONArray()
-    }
-
-    fun clearNotes(context: Context) = prefs(context).edit().remove("notes").apply()
 
     /** Not managed any more (or signed out): back to the phone's own clock. */
     fun reset(context: Context) {

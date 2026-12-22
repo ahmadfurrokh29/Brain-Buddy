@@ -28,4 +28,26 @@ void main() {
     expect(plain(pausedUntilText(DateTime(2026, 12, 22, 18).millisecondsSinceEpoch, now: now)), 'until 6:00 PM');
     expect(plain(pausedUntilText(DateTime(2026, 12, 23, 4).millisecondsSinceEpoch, now: now)), 'until 4:00 AM tomorrow');
   });
+
+  test('alert wording matches the notifications', () {
+    ParentAlert a(Map<String, dynamic> m) => ParentAlert.fromMap('x', {'atMs': 0, ...m});
+    expect(a({'type': 'clock', 'byMs': 86400000, 'zone': false}).text,
+        'The clock was changed (1 day forward). Limits still follow the real time.');
+    expect(a({'type': 'clock', 'byMs': -18000000, 'zone': true}).text,
+        'The time zone was changed (5 hours back). Limits still follow the real time.');
+    expect(a({'type': 'countingOff', 'reason': 'switchedOff'}).text, "Reel counting was turned off (Brain Bean's accessibility switch).");
+    expect(a({'type': 'countingOff', 'reason': 'notRunning'}).text, 'Reel counting has stopped running.');
+    expect(a({'type': 'switch', 'phone': 'Samsung A52'}).text, 'Tried to sign in on another phone (Samsung A52).');
+    expect(durationText(25 * 60000), '25 minutes');
+    expect(durationText(3 * 3600000 + 600000), '3 hours');
+  });
+
+  test('unread alerts never go below zero', () {
+    LinkedDevice d(int count, int seen) => LinkedDevice(
+        childUid: 'c', parentUid: 'p', parentName: 'P', childName: 'C', deviceName: 'Phone', config: const {},
+        today: 0, todayDay: '', seenAt: null, alertCount: count, alertsSeen: seen);
+    expect(d(5, 3).unreadAlerts, 2);
+    expect(d(3, 3).unreadAlerts, 0);
+    expect(d(2, 3).unreadAlerts, 0);
+  });
 }

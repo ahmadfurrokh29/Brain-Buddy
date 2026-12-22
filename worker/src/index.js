@@ -17,12 +17,18 @@
 // nudge notes and finally the login. It runs here with admin rights because Firebase only lets an app
 // delete a login that signed in minutes ago; this way one tap in the app is enough.
 //
+// POST /alert { alertId } (same Authorization header, from a child's phone) tells the parent who manages
+// that phone about an alert the phone saved at links/{uid}/alerts/{alertId}: the clock was changed,
+// counting was turned off, or someone tried to sign in on another phone. Each alert is pushed once, and a
+// phone can trigger at most 6 pushes an hour.
+//
 // The Firebase service-account key lives only here, as the secret FIREBASE_SERVICE_ACCOUNT.
 
 const INACTIVE_MS = 30 * 24 * 60 * 60 * 1000;
 // The free plan allows 50 outgoing requests per run; stop a little before that.
 const CLEANUP_REQUEST_BUDGET = 45;
 const NUDGES_PER_WINDOW = 3;
+const ALERTS_PER_WINDOW = 6;
 const WINDOW_MS = 60 * 60 * 1000;
 const JWKS_URL = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
 
@@ -34,6 +40,7 @@ export default {
   async fetch(request, env, ctx) {
     const path = new URL(request.url).pathname;
     if (request.method === 'POST' && path === '/delete-account') return deleteAccount(request, env);
+    if (request.method === 'POST' && path === '/alert') return parentAlert(request, env, ctx);
     if (request.method !== 'POST' || path !== '/nudge') {
       return json({ error: 'not found' }, 404);
     }
@@ -122,6 +129,118 @@ export default {
   },
 };
 
+// ------------------------------------------------------------------ parent control alerts
+
+async function parentAlert(request, env, ctx) {
+  try {
+    const projectId = env.FIREBASE_PROJECT_ID;
+    const [uid, token, body] = await Promise.all([
+      verifyIdToken(request.headers.get('Authorization'), projectId),
+      accessToken(JSON.parse(env.FIREBASE_SERVICE_ACCOUNT)),
+      request.json().catch(() => ({})),
+    ]);
+    if (!uid) return json({ error: 'not signed in' }, 401);
+    const { alertId } = body;
+    if (typeof alertId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(alertId)) return json({ error: 'bad request' }, 400);
+
+    const fs = (path) => `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/${path}`;
+    const auth = { Authorization: `Bearer ${token}` };
+    const alertPath = `links/${uid}/alerts/${alertId}`;
+    const ratePath = `alertPushes/${uid}`;
+    const [link, alert, rate] = await Promise.all([
+      getDoc(fs(`links/${uid}`), auth),
+      getDoc(fs(alertPath), auth),
+      getDoc(fs(ratePath), auth),
+    ]);
+    const parentUid = link?.fields?.parentUid?.stringValue;
+    if (!parentUid || !alert) return json({ error: 'not found' }, 404);
+    if (alert.fields?.pushedAt) return json({ ok: true, already: true });
+
+    const now = Date.now();
+    const recent = (rate?.fields?.times?.arrayValue?.values ?? [])
+      .map((v) => Number(v.integerValue ?? 0))
+      .filter((t) => now - t < WINDOW_MS);
+    if (recent.length >= ALERTS_PER_WINDOW) return json({ error: 'too many' }, 429);
+
+    const tokenDoc = await getDoc(fs(`fcmTokens/${parentUid}`), auth);
+    const pushToken = tokenDoc?.fields?.token?.stringValue;
+    if (!pushToken) return json({ error: 'parent has no notifications' }, 404);
+
+    const phone = link.fields?.deviceName?.stringValue || 'Your child\'s phone';
+    const send = await fetch(`https://fcm.googleapis.com/v1/projects/${projectId}/messages:send`, {
+      method: 'POST',
+      headers: { ...auth, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        message: {
+          token: pushToken,
+          notification: { title: `⚠️ ${phone}`, body: alertText(alert.fields ?? {}) },
+          data: { type: 'parentAlert', childUid: uid, route: `/parent/device/${uid}` },
+          android: { priority: 'high', notification: { channel_id: 'parent_alerts' } },
+        },
+      }),
+    });
+    if (!send.ok) {
+      const err = await send.text();
+      if (send.status === 404 || err.includes('UNREGISTERED')) {
+        ctx.waitUntil(fetch(fs(`fcmTokens/${parentUid}`), { method: 'DELETE', headers: auth }));
+        return json({ error: 'parent has no notifications' }, 404);
+      }
+      return json({ error: 'push failed' }, 502);
+    }
+
+    // Remember it was pushed (so it isn't pushed twice) and count it for the hourly limit.
+    const patch = (path, mask, fields) => fetch(`${fs(path)}?${mask.map((m) => `updateMask.fieldPaths=${m}`).join('&')}`, {
+      method: 'PATCH',
+      headers: { ...auth, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fields }),
+    });
+    ctx.waitUntil(Promise.all([
+      patch(alertPath, ['pushedAt'], { pushedAt: { integerValue: String(now) } }),
+      patch(ratePath, ['times'], { times: { arrayValue: { values: [...recent, now].map((t) => ({ integerValue: String(t) })) } } }),
+    ]));
+    return json({ ok: true });
+  } catch (e) {
+    console.log('alert failed', String(e));
+    return json({ error: 'server error' }, 500);
+  }
+}
+
+/** The notification text for an alert (Firestore REST fields). The app words its alert list the same way. */
+export function alertText(f) {
+  const num = (v) => Number(v?.integerValue ?? v?.doubleValue ?? 0);
+  switch (f.type?.stringValue) {
+    case 'clock': {
+      const by = num(f.byMs);
+      const what = f.zone?.booleanValue ? 'time zone' : 'clock';
+      return `The ${what} was changed (${duration(Math.abs(by))} ${by >= 0 ? 'forward' : 'back'}). Limits still follow the real time.`;
+    }
+    case 'countingOff':
+      switch (f.reason?.stringValue) {
+        case 'switchedOff': return "Reel counting was turned off (Brain Bean's accessibility switch).";
+        case 'missedRestart': return "Brain Bean wasn't running for a while. The phone may have been restarted in safe mode.";
+        default: return 'Reel counting has stopped running.';
+      }
+    case 'switch': {
+      const phone = f.phone?.stringValue;
+      return `Tried to sign in on another phone${phone ? ` (${phone})` : ''}. Open Brain Bean to allow or refuse it.`;
+    }
+    default:
+      return 'Something changed on this phone. Open Brain Bean to see it.';
+  }
+}
+
+/** "1 day", "3 hours", "25 minutes". */
+export function duration(ms) {
+  const minutes = Math.round(ms / 60000);
+  if (minutes >= 24 * 60 && minutes % (24 * 60) < 60) return plural(Math.round(minutes / (24 * 60)), 'day');
+  if (minutes >= 60) return plural(Math.round(minutes / 60), 'hour');
+  return plural(minutes, 'minute');
+}
+
+function plural(n, word) {
+  return `${n} ${word}${n === 1 ? '' : 's'}`;
+}
+
 // ------------------------------------------------------------------ deleting an account
 
 async function deleteAccount(request, env) {
@@ -173,6 +292,10 @@ async function deleteAccount(request, env) {
     writes.push({ delete: `${dbPath}/documents/users/${uid}/backup/settings` });
     writes.push({ delete: `${dbPath}/documents/users/${uid}` });
     writes.push({ delete: `${dbPath}/documents/fcmTokens/${uid}` });
+
+    // Parent control alerts from this person's phone, and their push count.
+    for (const name of await listNames(`${docs}/links/${uid}/alerts`, auth)) writes.push({ delete: name });
+    writes.push({ delete: `${dbPath}/documents/alertPushes/${uid}` });
 
     // Nudge rate-limit notes this person sent or received ("from_to").
     for (const name of await listNames(`${docs}/nudges`, auth)) {

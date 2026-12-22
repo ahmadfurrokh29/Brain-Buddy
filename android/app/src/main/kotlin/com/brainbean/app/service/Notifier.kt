@@ -60,11 +60,15 @@ class Notifier(private val ctx: Context, private val config: Config) {
     companion object {
         private const val CHANNEL = "budget"
 
-        /** Channel for friend nudges sent through Firebase Cloud Messaging (the Worker targets "nudges"). */
+        /** Channels for pushes from the Worker: friend nudges ("nudges") and parent control alerts. */
         fun ensureNudgeChannel(ctx: Context) {
             val channel = NotificationChannel("nudges", "Friend nudges", NotificationManager.IMPORTANCE_HIGH)
             channel.description = "When a squad friend nudges you to put the reels down"
             ctx.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+            // Parent control alerts on a parent's phone (the Worker targets "parent_alerts").
+            val alerts = NotificationChannel("parent_alerts", "Parent control alerts", NotificationManager.IMPORTANCE_HIGH)
+            alerts.description = "When something happens on a phone you manage, like counting turned off or the clock changed"
+            ctx.getSystemService(NotificationManager::class.java).createNotificationChannel(alerts)
         }
     }
 }

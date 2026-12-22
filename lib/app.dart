@@ -102,12 +102,31 @@ class _BrainBuddyAppState extends ConsumerState<BrainBuddyApp> {
         registerPushToken().catchError((Object e) => debugPrint('BrainBuddy push: could not register: $e'));
       }
     }, fireImmediately: true);
-    // A nudge while Brain Bean is open: Android only shows pushes automatically in the background.
+    // A nudge or parent alert while Brain Bean is open: Android only shows pushes automatically in the background.
     FirebaseMessaging.onMessage.listen((m) {
       final n = m.notification;
       if (n == null) return;
-      _messenger.currentState?.showSnackBar(SnackBar(content: Text('${n.title ?? ''}\n${n.body ?? ''}')));
+      final route = pushRoute(m);
+      _messenger.currentState?.showSnackBar(SnackBar(
+        content: Text('${n.title ?? ''}\n${n.body ?? ''}'),
+        duration: Duration(seconds: route != null ? 8 : 4),
+        action: route != null ? SnackBarAction(label: 'Open', onPressed: () => _router.push(route)) : null,
+      ));
     });
+    // A tapped notification: opens its page (a parent alert opens that child's phone).
+    FirebaseMessaging.onMessageOpenedApp.listen((m) => _openPushRoute(pushRoute(m)));
+    FirebaseMessaging.instance.getInitialMessage().then((m) => _openPushRoute(pushRoute(m))).catchError((_) {});
+  }
+
+  void _openPushRoute(String? route) {
+    if (route == null) return;
+    final here = _router.routerDelegate.currentConfiguration.uri.path;
+    // Still starting up or signing in: the splash screen opens it after Home.
+    if (here == '/splash' || here.startsWith('/setup') || here == '/welcome') {
+      pendingPushRoute = route;
+    } else {
+      _router.push(route);
+    }
   }
 
   final _messenger = GlobalKey<ScaffoldMessengerState>();

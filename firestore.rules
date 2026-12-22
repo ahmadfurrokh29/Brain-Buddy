@@ -157,17 +157,38 @@ service cloud.firestore {
       // phone; the child's phone reports only its reel total, and asks to move to a new phone.
       allow update: if signedIn() && (
         (resource.data.parentUid == request.auth.uid
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['config', 'deviceName', 'configAt', 'switchApproved', 'switchRequest', 'pausedUntil'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['config', 'deviceName', 'configAt', 'switchApproved', 'switchRequest', 'pausedUntil', 'alertsSeen'])
           && request.resource.data.config is map
           && (!('pausedUntil' in request.resource.data) || (request.resource.data.pausedUntil is int && request.resource.data.pausedUntil >= 0))
+          && (!('alertsSeen' in request.resource.data) || request.resource.data.alertsSeen is int)
           && request.resource.data.deviceName is string && request.resource.data.deviceName.size() <= 40)
         || (request.auth.uid == childUid
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['today', 'todayDay', 'seenAt', 'switchRequest'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['today', 'todayDay', 'seenAt', 'switchRequest', 'alertCount', 'lastAlertAt'])
           && (!('today' in request.resource.data) || (request.resource.data.today is int && request.resource.data.today >= 0))
-          && (!('switchRequest' in request.resource.data) || request.resource.data.switchRequest is map)));
+          && (!('switchRequest' in request.resource.data) || request.resource.data.switchRequest is map)
+          // The alert counter only goes up (the parent's unread count is alertCount - alertsSeen).
+          && (!('alertCount' in request.resource.data)
+              || (request.resource.data.alertCount is int && request.resource.data.alertCount >= resource.data.get('alertCount', 0)))));
 
       // Only the parent can stop managing the phone.
       allow delete: if signedIn() && resource.data.parentUid == request.auth.uid;
+
+      // Alerts for the parent: the child's phone creates them (the clock was changed, counting was turned
+      // off, a sign-in on another phone), never changes them, so an id can only be used once. Only the Worker
+      // marks them as pushed. Only the parent reads them.
+      match /alerts/{alertId} {
+        function parentUid() {
+          return get(/databases/$(database)/documents/links/$(childUid)).data.parentUid;
+        }
+        allow read, delete: if signedIn() && request.auth.uid == parentUid();
+        allow create: if signedIn() && request.auth.uid == childUid
+          && exists(/databases/$(database)/documents/links/$(childUid))
+          && request.resource.data.keys().hasOnly(['type', 'atMs', 'createdAt', 'byMs', 'zone', 'reason', 'fromMs', 'toMs', 'phone'])
+          && request.resource.data.type in ['clock', 'countingOff', 'switch']
+          && request.resource.data.atMs is int
+          && (!('reason' in request.resource.data) || request.resource.data.reason in ['switchedOff', 'notRunning', 'missedRestart'])
+          && (!('phone' in request.resource.data) || (request.resource.data.phone is string && request.resource.data.phone.size() <= 40));
+      }
     }
 
     // Anti-cheat: counts are whole numbers, and within the same week the count never goes down.

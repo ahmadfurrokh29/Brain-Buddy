@@ -24,6 +24,7 @@ import com.brainbean.app.core.CountBus
 import com.brainbean.app.core.Db
 import com.brainbean.app.core.HourlyLimit
 import com.brainbean.app.core.ManagedSync
+import com.brainbean.app.core.ParentAlerts
 import com.brainbean.app.core.SessionGuard
 import com.brainbean.app.core.CloudBackup
 import com.brainbean.app.core.SquadSync
@@ -130,6 +131,10 @@ class ReelCounterService : AccessibilityService() {
         registerSystemEvents()
         ManagedSync.start(this)
         SessionGuard.start(this)
+        // Parent control: counting is back on; was a restart missed (safe mode)? Keep the hourly check going.
+        CountingCheck.countingRunning(this)
+        CountingCheck.checkMissedRestart(this)
+        if (config.isManaged) CountingCheck.schedule(this)
         CountBus.emit()
     }
 
@@ -1014,6 +1019,8 @@ class ReelCounterService : AccessibilityService() {
         if (nowMs - lastSaveCheck >= 60_000L) {
             lastSaveCheck = nowMs
             updateWatchedApps()
+            CountingCheck.alive(this)
+            ParentAlerts.send(this)
             CloudBackup.backup(this)
             SquadSync.sync(this)
             ManagedSync.report(this)

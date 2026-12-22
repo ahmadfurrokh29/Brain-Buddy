@@ -116,6 +116,9 @@ class _DeviceTile extends StatelessWidget {
               Text('Today: ${device.todayWatched} of ${c.budget} reels', style: TextStyle(color: context.muted)),
               Text(seen == null ? 'Not reported yet' : 'Last update ${lastSeenText(seen)}',
                   style: TextStyle(color: context.muted, fontSize: 12)),
+              if (device.unreadAlerts > 0)
+                Text('● ${device.unreadAlerts} new alert${device.unreadAlerts == 1 ? '' : 's'}',
+                    style: const TextStyle(color: BB.coral, fontWeight: FontWeight.w800, fontSize: 12)),
               if (device.isPaused)
                 Text('Paused ${pausedUntilText(device.pausedUntil)}',
                     style: const TextStyle(color: BB.mintDark, fontWeight: FontWeight.w800, fontSize: 12)),

@@ -44,6 +44,7 @@ class ManagedDeviceScreen extends ConsumerWidget {
                   c: d.limits,
                   header: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                     if (d.switchTo != null) _SwitchRequest(device: d),
+                    _AlertsCard(device: d),
                     _DeviceHeader(device: d),
                     _PauseCard(device: d),
                   ]),
@@ -221,4 +222,98 @@ class _PauseCard extends ConsumerWidget {
           ]),
         ),
       );
+}
+
+/// What happened on the child's phone (newest first). Alerts that were new when the page opened get a dot;
+/// opening the page marks them as seen.
+class _AlertsCard extends ConsumerStatefulWidget {
+  final LinkedDevice device;
+  const _AlertsCard({required this.device});
+
+  @override
+  ConsumerState<_AlertsCard> createState() => _AlertsCardState();
+}
+
+class _AlertsCardState extends ConsumerState<_AlertsCard> {
+  /// How many of the newest alerts were unread when they arrived on this page.
+  int _new = 0;
+  bool _all = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _markSeen();
+  }
+
+  @override
+  void didUpdateWidget(covariant _AlertsCard old) {
+    super.didUpdateWidget(old);
+    // A new alert while the page is open.
+    if (widget.device.unreadAlerts > 0) _markSeen();
+  }
+
+  void _markSeen() {
+    final unread = widget.device.unreadAlerts;
+    if (unread <= 0) return;
+    _new += unread;
+    ref.read(parentControlRepoProvider).markAlertsSeen(widget.device).catchError((Object _) {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final alerts = ref.watch(parentAlertsProvider(widget.device.childUid)).value ?? const <ParentAlert>[];
+    if (alerts.isEmpty) return const SizedBox.shrink();
+    final shown = _all ? alerts : alerts.take(3).toList();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: BBCard(
+        color: _new > 0 ? BB.coral.withValues(alpha: 0.08) : null,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            const Text('Alerts', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+            if (_new > 0)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(color: BB.coral, borderRadius: BorderRadius.circular(10)),
+                child: Text('$_new new', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12)),
+              ),
+          ]),
+          const SizedBox(height: 4),
+          for (var i = 0; i < shown.length; i++) _AlertRow(alert: shown[i], isNew: i < _new),
+          if (alerts.length > 3)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: () => setState(() => _all = !_all),
+                child: Text(_all ? 'Show fewer' : 'Show all (${alerts.length})'),
+              ),
+            ),
+        ]),
+      ),
+    );
+  }
+}
+
+class _AlertRow extends StatelessWidget {
+  final ParentAlert alert;
+  final bool isNew;
+  const _AlertRow({required this.alert, required this.isNew});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(alert.icon, size: 22, color: isNew ? BB.coral : context.muted),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(alert.text, style: TextStyle(fontWeight: isNew ? FontWeight.w800 : FontWeight.w500)),
+            Text(alertTimeText(alert.at), style: TextStyle(color: context.muted, fontSize: 12)),
+          ]),
+        ),
+        if (isNew) const Padding(padding: EdgeInsets.only(top: 6, left: 6), child: CircleAvatar(radius: 4, backgroundColor: BB.coral)),
+      ]),
+    );
+  }
 }
