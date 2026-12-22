@@ -19,6 +19,9 @@ class Config(context: Context) {
         set(v) = prefs.edit().putStringSet(KEY_TRACKED, v).apply()
 
     // Worked out once: this is read on every screen change in the reel apps.
+    /** The phone's time, with clock tricks undone on a phone a parent manages (see [TrustedClock]). */
+    fun trustedNow() = TrustedClock.now(app)
+
     private val installedTargets by lazy { TargetApps.all.map { it.pkg }.filter(::isInstalled).toSet() }
 
     /**
@@ -80,7 +83,7 @@ class Config(context: Context) {
         set(v) = prefs.edit().putLong("firmReadyAt", v).apply()
 
     /** Seconds left in the Firm-lock wait, starting it if none is running. */
-    fun firmWaitLeft(waitSec: Int, now: Long = System.currentTimeMillis()): Int {
+    fun firmWaitLeft(waitSec: Int, now: Long = trustedNow()): Int {
         if (firmReadyAt == 0L) firmReadyAt = now + waitSec * 1000L
         return ((firmReadyAt - now + 999) / 1000).toInt().coerceAtLeast(0)
     }
@@ -89,10 +92,10 @@ class Config(context: Context) {
         get() = prefs.getLong("hardLockedUntil", 0L)
         set(v) = prefs.edit().putLong("hardLockedUntil", v).apply()
 
-    fun isHardLocked(now: Long = System.currentTimeMillis()) = now < hardLockedUntil
+    fun isHardLocked(now: Long = trustedNow()) = now < hardLockedUntil
 
     /** Starts a Hard lock now and returns when it ends. */
-    fun startHardLock(now: Long = System.currentTimeMillis()): Long {
+    fun startHardLock(now: Long = trustedNow()): Long {
         val until = when (hardDuration) {
             "1h" -> now + 60 * 60_000L
             "3h" -> now + 3 * 60 * 60_000L
@@ -103,7 +106,7 @@ class Config(context: Context) {
     }
 
     /** When the current "day" ends (respects a later day start for night owls). */
-    fun nextDayStart(now: Long = System.currentTimeMillis()): Long {
+    fun nextDayStart(now: Long = trustedNow()): Long {
         val c = Calendar.getInstance().apply {
             timeInMillis = now
             set(Calendar.HOUR_OF_DAY, dayStartHour)
@@ -113,7 +116,7 @@ class Config(context: Context) {
         return c.timeInMillis
     }
 
-    private fun weekKey(now: Long = System.currentTimeMillis()): String {
+    private fun weekKey(now: Long = trustedNow()): String {
         val c = Calendar.getInstance().apply { timeInMillis = now }
         return "${c.get(Calendar.YEAR)}-w${c.get(Calendar.WEEK_OF_YEAR)}"
     }
@@ -147,12 +150,31 @@ class Config(context: Context) {
      */
     fun setManaged(parentUid: String, parentName: String) {
         val e = prefs.edit().putString("managedByUid", parentUid).putString("managedBy", parentName)
-        if (!isManaged) e.putLong("pausedUntil", 0L).remove(KEY_TRACKED)
+        val newly = !isManaged
+        if (newly) e.putLong("pausedUntil", 0L).remove(KEY_TRACKED)
         e.apply()
+        // From now on clock changes are measured (and undone) from here.
+        if (newly) TrustedClock.reset(app)
     }
 
     /** The parent unlinked this phone: its rules stay as they are, but the child can change them again. */
-    fun clearManaged() = prefs.edit().remove("managedByUid").remove("managedBy").apply()
+    fun clearManaged() {
+        prefs.edit().remove("managedByUid").remove("managedBy").remove("parentPausedUntil").apply()
+        TrustedClock.reset(app)
+    }
+
+    /**
+     * Until when the parent paused parent control (0 = not paused). While paused, no limit, schedule or lock
+     * applies and Brain Bean's own settings pages open; reels are still counted.
+     */
+    var parentPausedUntil: Long
+        get() = prefs.getLong("parentPausedUntil", 0L)
+        set(v) = prefs.edit().putLong("parentPausedUntil", v).apply()
+
+    fun isParentPaused(now: Long = trustedNow()) = isManaged && now < parentPausedUntil
+
+    /** The rules apply: a parent manages this phone and hasn't paused it. */
+    fun isGuarded(now: Long = trustedNow()) = isManaged && !isParentPaused(now)
 
     /** The parent's settings: written as they are, even during a lock (the parent decides). */
     fun applyFromParent(values: Map<*, *>) = apply(values.filterKeys { it in PARENT_KEYS }, fromParent = true)
@@ -161,7 +183,11 @@ class Config(context: Context) {
      * The settings a parent sets, as the parent's phone sees them, plus the reel apps on this phone (all of them
      * are counted once it's managed), for the parent's per-app budgets.
      */
-    fun parentMap(): Map<String, Any> = toMap().filterKeys { it in PARENT_KEYS } + (KEY_TRACKED to installedTargets.toList())
+    fun parentMap(): Map<String, Any> = toMap().filterKeys { it in PARENT_KEYS } + mapOf(
+        KEY_TRACKED to installedTargets.toList(),
+        // Read only, for the parent's "Pause for the rest of today" (the child's day can start after midnight).
+        "dayStartHour" to dayStartHour,
+    )
 
     // ---------------------------------------------------------------- per-app budgets
 
@@ -183,7 +209,7 @@ class Config(context: Context) {
     fun setAppHardLockedUntil(pkg: String, until: Long) = prefs.edit().putLong("hardLockedUntil_$pkg", until).apply()
 
     /** A Hard lock for one app, ending like a normal Hard lock. */
-    fun startAppHardLock(pkg: String, now: Long = System.currentTimeMillis()): Long {
+    fun startAppHardLock(pkg: String, now: Long = trustedNow()): Long {
         val until = when (hardDuration) {
             "1h" -> now + 60 * 60_000L
             "3h" -> now + 3 * 60 * 60_000L
@@ -216,7 +242,7 @@ class Config(context: Context) {
     data class ActiveSchedule(val id: String, val name: String, val until: Long)
 
     /** The schedule blocking reels right now, unless the user spent an emergency unlock on it. */
-    fun activeSchedule(now: Long = System.currentTimeMillis()): ActiveSchedule? {
+    fun activeSchedule(now: Long = trustedNow()): ActiveSchedule? {
         val list = try { JSONArray(schedulesJson) } catch (_: Exception) { return null }
         val c = Calendar.getInstance().apply { timeInMillis = now }
         val minute = c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE)
@@ -311,9 +337,9 @@ class Config(context: Context) {
     val squadIds: List<String> get() = prefs.getStringSet("squadIds", emptySet())!!.toList()
 
     fun isTracked(pkg: String) = pkg in tracked
-    fun isPaused(now: Long = System.currentTimeMillis()) = now < pausedUntil
+    fun isPaused(now: Long = trustedNow()) = now < pausedUntil
 
-    fun today(now: Long = System.currentTimeMillis()) = dayKey(now, dayStartHour)
+    fun today(now: Long = trustedNow()) = dayKey(now, dayStartHour)
 
     /** Extra reels the user allowed themselves today with "5 more reels". */
     fun extraToday(): Int = prefs.getInt("extra_" + today(), 0)
@@ -360,15 +386,15 @@ class Config(context: Context) {
         get() = prefs.getLong("focusUntil", 0L)
         set(v) = prefs.edit().putLong("focusUntil", v).apply()
 
-    fun isFocusing(now: Long = System.currentTimeMillis()) = now < focusUntil
+    fun isFocusing(now: Long = trustedNow()) = now < focusUntil
 
-    fun startFocus(minutes: Int = focusMinutes) { focusUntil = System.currentTimeMillis() + minutes * 60_000L }
+    fun startFocus(minutes: Int = focusMinutes) { focusUntil = trustedNow() + minutes * 60_000L }
 
     /** Giving up early earns nothing. */
     fun cancelFocus() { focusUntil = 0 }
 
     /** If a focus session has finished, grants its reward once. Returns reels earned. */
-    fun settleFocus(now: Long = System.currentTimeMillis()): Int {
+    fun settleFocus(now: Long = trustedNow()): Int {
         val until = focusUntil
         if (until == 0L || now < until) return 0
         focusUntil = 0
@@ -418,6 +444,7 @@ class Config(context: Context) {
         "hourlyEnabled" to hourlyEnabled,
         "hourlyLimit" to hourlyLimit,
         "managedBy" to managedBy,
+        "parentPausedUntil" to if (isParentPaused()) parentPausedUntil else 0L,
         "appData" to appData,
         "activeSchedule" to (activeSchedule()?.let { mapOf("id" to it.id, "name" to it.name, "until" to it.until) } ?: emptyMap<String, Any>()),
     )

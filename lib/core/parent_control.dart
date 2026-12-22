@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 
 import 'models.dart';
 import 'native_bridge.dart';
@@ -11,6 +12,51 @@ import 'squads.dart';
 
 /// How long a pairing code shown on the child's phone works.
 const kPairCodeMinutes = 10;
+
+/// "Paused until I turn it back on": a time far away (the year 3000).
+const kPausedForever = 32503680000000;
+
+/// The ways a parent can pause parent control.
+enum PauseChoice {
+  min30('30 minutes'),
+  hour1('1 hour'),
+  hours2('2 hours'),
+  today('Rest of today'),
+  forever('Until I turn it back on');
+
+  final String label;
+  const PauseChoice(this.label);
+
+  /// When this pause ends, starting [now]. "Rest of today" ends when the child's day ends ([dayStartHour]).
+  int untilMs(DateTime now, {int dayStartHour = 0}) {
+    switch (this) {
+      case PauseChoice.min30:
+        return now.add(const Duration(minutes: 30)).millisecondsSinceEpoch;
+      case PauseChoice.hour1:
+        return now.add(const Duration(hours: 1)).millisecondsSinceEpoch;
+      case PauseChoice.hours2:
+        return now.add(const Duration(hours: 2)).millisecondsSinceEpoch;
+      case PauseChoice.today:
+        var end = DateTime(now.year, now.month, now.day, dayStartHour);
+        if (!end.isAfter(now)) end = DateTime(now.year, now.month, now.day + 1, dayStartHour);
+        return end.millisecondsSinceEpoch;
+      case PauseChoice.forever:
+        return kPausedForever;
+    }
+  }
+}
+
+/// "until 6:00 PM", "until 6:00 PM tomorrow" or "until you turn it back on" / "until [parent] turns it back on".
+String pausedUntilText(int untilMs, {String? parent, DateTime? now}) {
+  if (untilMs >= kPausedForever) return parent == null ? 'until you turn it back on' : 'until $parent turns it back on';
+  final until = DateTime.fromMillisecondsSinceEpoch(untilMs);
+  final n = now ?? DateTime.now();
+  final time = DateFormat.jm().format(until);
+  final days = DateTime(until.year, until.month, until.day).difference(DateTime(n.year, n.month, n.day)).inDays;
+  if (days <= 0) return 'until $time';
+  if (days == 1) return 'until $time tomorrow';
+  return 'until ${DateFormat('EEE').format(until)} $time';
+}
 
 /// A pairing code: the child's phone shows it, a parent's phone claims it, the child approves.
 /// Stored at pairCodes/{code}.
@@ -71,10 +117,14 @@ class LinkedDevice {
   /// The new phone the parent allowed (its install id).
   final String? switchApproved;
 
+  /// Until when the parent paused parent control on this phone (ms; 0 = not paused).
+  final int pausedUntil;
+
   const LinkedDevice({
     this.switchTo,
     this.switchToId,
     this.switchApproved,
+    this.pausedUntil = 0,
     required this.childUid,
     required this.parentUid,
     required this.parentName,
@@ -101,11 +151,17 @@ class LinkedDevice {
       switchTo: (m['switchRequest'] as Map?)?['deviceName'] as String?,
       switchToId: (m['switchRequest'] as Map?)?['deviceId'] as String?,
       switchApproved: m['switchApproved'] as String?,
+      pausedUntil: (m['pausedUntil'] as num?)?.toInt() ?? 0,
     );
   }
 
   /// The child's limits, as the parent's Limits screen shows them.
   AppConfig get limits => AppConfig.fromMap(config);
+
+  bool get isPaused => DateTime.now().millisecondsSinceEpoch < pausedUntil;
+
+  /// Where the child's day starts (sent when the phones were linked; midnight for older links).
+  int get dayStartHour => (config['dayStartHour'] as num?)?.toInt() ?? 0;
 
   /// Reels watched today on the child's phone (0 if it hasn't reported yet today).
   int get todayWatched => todayDay == dayKeyOf(DateTime.now()) ? today : 0;
@@ -259,6 +315,9 @@ class ParentControlRepo {
         for (final e in values.entries) 'config.${e.key}': e.value,
         'configAt': FieldValue.serverTimestamp(),
       });
+
+  /// Pauses parent control on the child's phone until [untilMs] (0 turns it back on).
+  Future<void> setPause(String childUid, int untilMs) => _links.doc(childUid).update({'pausedUntil': untilMs});
 
   Future<void> rename(String childUid, String name) => _links.doc(childUid).update({'deviceName': name});
 

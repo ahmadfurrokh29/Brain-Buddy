@@ -153,12 +153,13 @@ service cloud.firestore {
         && code(request.resource.data.code).childUid == childUid
         && code(request.resource.data.code).parentUid == request.resource.data.parentUid;
 
-      // The parent changes the limits and the phone's name, and allows a move to a new phone; the child's phone
-      // reports only its reel total, and asks to move to a new phone.
+      // The parent changes the limits and the phone's name, pauses parent control, and allows a move to a new
+      // phone; the child's phone reports only its reel total, and asks to move to a new phone.
       allow update: if signedIn() && (
         (resource.data.parentUid == request.auth.uid
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['config', 'deviceName', 'configAt', 'switchApproved', 'switchRequest'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['config', 'deviceName', 'configAt', 'switchApproved', 'switchRequest', 'pausedUntil'])
           && request.resource.data.config is map
+          && (!('pausedUntil' in request.resource.data) || (request.resource.data.pausedUntil is int && request.resource.data.pausedUntil >= 0))
           && request.resource.data.deviceName is string && request.resource.data.deviceName.size() <= 40)
         || (request.auth.uid == childUid
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['today', 'todayDay', 'seenAt', 'switchRequest'])

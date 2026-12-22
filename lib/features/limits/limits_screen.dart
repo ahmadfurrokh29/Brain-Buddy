@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/models.dart';
 import '../../core/providers.dart';
+import '../../core/parent_control.dart' show pausedUntilText;
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 import 'limits_editor.dart';
@@ -22,7 +23,11 @@ class LimitsScreen extends ConsumerWidget {
       body: config.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(child: Text('$e')),
-        data: (c) => LimitsBody(c: c, readOnly: c.isManaged, header: c.isManaged ? ManagedBanner(parent: c.managedBy!) : null),
+        data: (c) => LimitsBody(
+          c: c,
+          readOnly: c.isManaged,
+          header: c.isManaged ? ManagedBanner(parent: c.managedBy!, pausedUntil: c.isParentPaused ? c.parentPausedUntil : 0) : null,
+        ),
       ),
     );
   }
@@ -169,7 +174,10 @@ class LimitsBody extends ConsumerWidget {
 /// Shown on a phone a parent manages (Limits and Settings).
 class ManagedBanner extends StatelessWidget {
   final String parent;
-  const ManagedBanner({super.key, required this.parent});
+
+  /// When the parent paused parent control (0 = not paused).
+  final int pausedUntil;
+  const ManagedBanner({super.key, required this.parent, this.pausedUntil = 0});
 
   @override
   Widget build(BuildContext context) {
@@ -182,7 +190,10 @@ class ManagedBanner extends StatelessWidget {
           const SizedBox(width: 12),
           Expanded(
             child: Text(
-              "Managed by $parent. Your limits are set from $parent's phone.",
+              pausedUntil > 0
+                  ? "Managed by $parent, who paused parent control ${pausedUntilText(pausedUntil, parent: parent)}: "
+                      "no limits for now. Reels are still counted."
+                  : "Managed by $parent. Your limits are set from $parent's phone.",
               style: const TextStyle(fontWeight: FontWeight.w700),
             ),
           ),

@@ -16,6 +16,7 @@ import android.text.format.DateFormat
 import java.util.Date
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import com.brainbean.app.core.Config
@@ -27,6 +28,7 @@ import com.brainbean.app.core.SessionGuard
 import com.brainbean.app.core.CloudBackup
 import com.brainbean.app.core.SquadSync
 import com.brainbean.app.core.TargetApps
+import com.brainbean.app.core.TrustedClock
 import com.brainbean.app.widget.BrainWidgetProvider
 
 /**
@@ -116,6 +118,9 @@ class ReelCounterService : AccessibilityService() {
         db = Db.get(this)
         overlays = Overlays(this)
         notifier = Notifier(this, config)
+        TrustedClock.anchorIfRestarted(this)
+        basePackages = serviceInfo?.packageNames?.toSet()
+        updateWatchedApps()
         refreshDay()
         updateStepListener()
         scheduleFocusEnd()
@@ -208,6 +213,10 @@ class ReelCounterService : AccessibilityService() {
 
     private fun onEvent(event: AccessibilityEvent) {
         val pkg = event.packageName?.toString() ?: return
+        if (pkg in SettingsGuard.PACKAGES) {
+            if (config.isGuarded()) scheduleGuardCheck()
+            return
+        }
         if (TargetApps.find(pkg) == null) return
         lastEventAt = System.currentTimeMillis()
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED && isReelSwipe(event)) {
@@ -579,6 +588,66 @@ class ReelCounterService : AccessibilityService() {
         overlays.hideAll()
     }
 
+    // ---------------------------------------------------------------- parent control: protected settings
+
+    /** The reel apps from the service's settings. On a managed phone Settings and the like are added. */
+    private var basePackages: Set<String>? = null
+
+    /**
+     * Brain Bean only hears from the reel apps. While a parent manages this phone (and hasn't paused it),
+     * it also hears from Settings, the uninstall prompt and the Play Store, to guard its own pages there.
+     */
+    private fun updateWatchedApps() {
+        val base = basePackages ?: return
+        val info = serviceInfo ?: return
+        val wanted = if (config.isGuarded()) base + SettingsGuard.PACKAGES else base
+        if (info.packageNames?.toSet() == wanted) return
+        info.packageNames = wanted.toTypedArray()
+        serviceInfo = info
+    }
+
+    private val appName by lazy { applicationInfo.loadLabel(packageManager).toString() }
+    private var guardScheduled = false
+    private var guardBlockedAt = 0L
+    private val guardCheck = Runnable { guardScheduled = false; safe("guard") { checkGuard() } }
+
+    private fun scheduleGuardCheck() {
+        if (guardScheduled) return
+        guardScheduled = true
+        main.postDelayed(guardCheck, 150)
+    }
+
+    private fun checkGuard() {
+        if (!config.isGuarded()) return
+        // Going home takes a moment; the page is still on screen meanwhile.
+        if (SystemClock.uptimeMillis() - guardBlockedAt < 1500) return
+        val root = rootInActiveWindow ?: return
+        val pkg = root.packageName?.toString() ?: return
+        if (pkg !in SettingsGuard.PACKAGES) return
+        if (!SettingsGuard.isProtected(root, pkg, appName)) return
+        log("protected page in $pkg: going home")
+        guardBlockedAt = SystemClock.uptimeMillis()
+        performGlobalAction(GLOBAL_ACTION_HOME)
+        val parent = config.managedBy.ifEmpty { "your parent" }
+        overlays.showHardLock(
+            "Ask $parent",
+            "$parent manages Brain Bean on this phone, so its settings are locked. If something needs changing, " +
+                "$parent can pause parent control from their phone.",
+            emergencyLeft = 0,
+            onClose = {},
+            onEmergency = null,
+            closeLabel = "OK",
+        )
+    }
+
+    /** The parent's link changed (linked, unlinked, paused or resumed): apply it to what's blocked now. */
+    fun parentRulesChanged() = main.post {
+        safe("parentRules") {
+            updateWatchedApps()
+            if (overlays.isLockShowing) recheckLock() else if (reelsPkg != null) enforceLimits()
+        }
+    }
+
     // ---------------------------------------------------------------- limits and locks
 
     /**
@@ -587,12 +656,14 @@ class ReelCounterService : AccessibilityService() {
      */
     private fun enforceLimits(): Boolean {
         if (overlays.isLockShowing) return true
-        val now = System.currentTimeMillis()
+        val now = config.trustedNow()
         config.settleFocus(now)
         if (config.isFocusing(now)) {
             showFocusLock()
             return true
         }
+        // The parent paused parent control: reels are still counted, but nothing is blocked.
+        if (config.isParentPaused(now)) return false
         config.activeSchedule(now)?.let { s ->
             showScheduleLock(s)
             return true
@@ -777,7 +848,7 @@ class ReelCounterService : AccessibilityService() {
     /** Wakes up when a focus session ends to give its reward, even if no reel app is open. */
     private fun scheduleFocusEnd() {
         main.removeCallbacks(focusEnd)
-        val left = config.focusUntil - System.currentTimeMillis()
+        val left = config.focusUntil - config.trustedNow()
         if (config.focusUntil > 0) main.postDelayed(focusEnd, left.coerceAtLeast(0) + 500)
     }
 
@@ -942,6 +1013,7 @@ class ReelCounterService : AccessibilityService() {
         val nowMs = System.currentTimeMillis()
         if (nowMs - lastSaveCheck >= 60_000L) {
             lastSaveCheck = nowMs
+            updateWatchedApps()
             CloudBackup.backup(this)
             SquadSync.sync(this)
             ManagedSync.report(this)

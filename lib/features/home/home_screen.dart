@@ -14,6 +14,7 @@ import '../badges/badges_screen.dart';
 import '../game/game_card.dart';
 import '../insights/receipt_sheet.dart';
 import '../limits/earn_reels.dart';
+import '../limits/limits_screen.dart' show ManagedBanner;
 import '../onboarding/setup_apps_screen.dart' show AppBadge;
 
 class HomeScreen extends ConsumerWidget {
@@ -152,8 +153,9 @@ class HomeScreen extends ConsumerWidget {
                   ),
                 ),
               const SizedBox(height: 16),
-              // A parent-managed phone can't pause tracking.
+              // A parent-managed phone can't pause tracking; its parent can pause parent control.
               if (!c.isManaged) _PauseButton(config: c),
+              if (c.isParentPaused) ManagedBanner(parent: c.managedBy!, pausedUntil: c.parentPausedUntil),
             ],
           ),
         ),

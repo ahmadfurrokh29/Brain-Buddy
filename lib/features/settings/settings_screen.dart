@@ -48,7 +48,7 @@ class _SettingsBody extends ConsumerWidget {
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
       children: [
-        if (managed) ...[const SizedBox(height: 8), ManagedBanner(parent: c.managedBy!)],
+        if (managed) ...[const SizedBox(height: 8), ManagedBanner(parent: c.managedBy!, pausedUntil: c.isParentPaused ? c.parentPausedUntil : 0)],
         const SectionTitle('Tracking'),
         _Group(children: [
           ListTile(
@@ -263,7 +263,8 @@ class _SettingsBody extends ConsumerWidget {
             const Text('• Squads: your nickname, avatar and reel counts (this week and today) are shown to your squad. '
                 'Never which reels, apps or times.'),
             const Text('• Nudges: a push address, so squad friends can send you a nudge.'),
-            const Text('• Parent control: a parent who manages this phone sees its limits and today\'s reel total (only the number).'),
+            const Text('• Parent control: a parent who manages this phone sees its limits and today\'s reel total (only the number). '
+                'On that phone Brain Bean also watches Settings and the Play Store, only to keep its own pages locked there.'),
             const Text('• Crash reports (you can turn them off): technical details when the app crashes.'),
             const SizedBox(height: 16),
             const Text('Never collected', style: heading),

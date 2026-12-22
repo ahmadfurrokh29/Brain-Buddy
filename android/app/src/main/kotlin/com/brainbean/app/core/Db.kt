@@ -19,6 +19,9 @@ import java.util.Calendar
 class Db private constructor(context: Context) :
     SQLiteOpenHelper(context.applicationContext, "brain_buddy.db", null, 3) {
 
+    /** Reels are time-stamped with the trusted time, so the hourly limit can't be dodged by moving the clock. */
+    private val appContext = context.applicationContext
+
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE events(id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT NOT NULL, ts INTEGER NOT NULL, pkg TEXT NOT NULL, k TEXT NOT NULL, kind TEXT NOT NULL)")
         db.execSQL("CREATE INDEX events_day ON events(day)")
@@ -41,7 +44,7 @@ class Db private constructor(context: Context) :
 
     fun insertEvent(day: String, pkg: String, key: String, kind: String) {
         writableDatabase.insert("events", null, ContentValues().apply {
-            put("day", day); put("ts", System.currentTimeMillis()); put("pkg", pkg); put("k", key); put("kind", kind)
+            put("day", day); put("ts", TrustedClock.now(appContext)); put("pkg", pkg); put("k", key); put("kind", kind)
         })
     }
 
@@ -66,13 +69,13 @@ class Db private constructor(context: Context) :
 
     fun insertUnlock(day: String, kind: String, reason: String? = null) {
         writableDatabase.insert("unlocks", null, ContentValues().apply {
-            put("day", day); put("ts", System.currentTimeMillis()); put("kind", kind); put("reason", reason)
+            put("day", day); put("ts", TrustedClock.now(appContext)); put("kind", kind); put("reason", reason)
         })
     }
 
     fun insertIntent(day: String, pkg: String, reason: String) {
         writableDatabase.insert("intents", null, ContentValues().apply {
-            put("day", day); put("ts", System.currentTimeMillis()); put("pkg", pkg); put("reason", reason)
+            put("day", day); put("ts", TrustedClock.now(appContext)); put("pkg", pkg); put("reason", reason)
         })
     }
 

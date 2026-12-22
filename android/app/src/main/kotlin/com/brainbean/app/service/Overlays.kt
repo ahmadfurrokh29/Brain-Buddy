@@ -314,11 +314,11 @@ class Overlays(private val ctx: Context) {
     /** Hard lock: reels stay locked. Only "Close app", plus an emergency unlock if any are left this week. */
     fun showHardLock(
         title: String, message: String, emergencyLeft: Int,
-        onClose: () -> Unit, onEmergency: (() -> Unit)?, onPlay: (() -> Unit)? = null,
+        onClose: () -> Unit, onEmergency: (() -> Unit)?, onPlay: (() -> Unit)? = null, closeLabel: String = "Close app",
     ) {
         if (lock != null) return
         val (root, actions) = lockScreen(Mood.MELTED, title, message, breathing = false)
-        actions.addView(button("Close app", primary = true) { hideLock(); onClose() })
+        actions.addView(button(closeLabel, primary = true) { hideLock(); onClose() })
         if (onPlay != null) actions.addView(playButton(onPlay).withTop(10))
         if (onEmergency != null && emergencyLeft > 0) {
             var armed = false

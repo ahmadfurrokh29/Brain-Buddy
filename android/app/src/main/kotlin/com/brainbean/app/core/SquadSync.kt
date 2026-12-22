@@ -37,7 +37,7 @@ object SquadSync {
         pending = false
 
         val db = Db.get(context)
-        val today = config.today(now)
+        val today = config.today()
         val thisWeek = weekDays(today)
         val lastWeek = fullWeekFrom(shift(thisWeek.first(), -7))
         val data = hashMapOf<String, Any>(

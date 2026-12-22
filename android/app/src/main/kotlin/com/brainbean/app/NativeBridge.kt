@@ -168,13 +168,13 @@ class NativeBridge(private val activity: Activity, messenger: BinaryMessenger) {
         "getDays" -> {
             val count = call.argument<Int>("count") ?: 7
             val oneDay = 24L * 60 * 60 * 1000
-            val now = System.currentTimeMillis()
+            val now = config.trustedNow()
             (count - 1 downTo 0).map { db.daySummary(Config.dayKey(now - it * oneDay, config.dayStartHour)) }
         }
         "getPatterns" -> {
             val count = call.argument<Int>("count") ?: 30
             val oneDay = 24L * 60 * 60 * 1000
-            val now = System.currentTimeMillis()
+            val now = config.trustedNow()
             db.patterns((0 until count).map { Config.dayKey(now - it * oneDay, config.dayStartHour) })
         }
         "pause" -> {

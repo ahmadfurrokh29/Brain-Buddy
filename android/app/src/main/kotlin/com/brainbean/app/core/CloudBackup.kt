@@ -35,7 +35,7 @@ object CloudBackup {
 
         val db = Db.get(context)
         val startedAt = now
-        val today = config.today(now)
+        val today = config.today()
         // First time for this account: everything. Afterwards: from the last uploaded day (it may have grown) to today.
         val from = if (config.lastBackupUid == user.uid) config.lastBackupDay else ""
         val days = db.daysWithData().filter { from.isEmpty() || it >= from } + today

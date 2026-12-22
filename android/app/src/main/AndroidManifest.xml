@@ -79,6 +79,16 @@
                 android:resource="@xml/brain_widget_info" />
         </receiver>
 
+        <!-- Parent control: a changed clock or time zone can't start a new day early (see TrustedClock). -->
+        <receiver
+            android:name=".core.TrustedClock$Receiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
         <!-- Lets Firebase Messaging create this phone's push address (needed for friend nudges). -->
         <meta-data
             android:name="firebase_messaging_installation_id_enabled"

@@ -83,6 +83,9 @@ class AppConfig {
   /// The parent's name when a parent's phone manages this phone's limits (null when not managed).
   final String? managedBy;
 
+  /// Until when the parent paused parent control (ms; 0 = not paused). Reels are still counted meanwhile.
+  final int parentPausedUntil;
+
   /// Hourly limit: at most [hourlyPerHour] reels in any 60 minutes.
   final bool hourlyEnabled;
 
@@ -105,6 +108,7 @@ class AppConfig {
     required this.schedules,
     required this.appBudgets,
     this.managedBy,
+    this.parentPausedUntil = 0,
     this.hourlyEnabled = false,
     this.hourlyLimit = 0,
     required this.activeScheduleId,
@@ -143,6 +147,7 @@ class AppConfig {
         schedules: ((jsonDecode(m['schedules'] as String? ?? '[]') as List).cast<Map<String, dynamic>>()).map(Schedule.fromJson).toList(),
         appBudgets: (jsonDecode(m['appBudgets'] as String? ?? '{}') as Map).map((k, v) => MapEntry(k as String, _int(v))),
         managedBy: (m['managedBy'] as String?)?.isNotEmpty == true ? m['managedBy'] as String : null,
+        parentPausedUntil: _int(m['parentPausedUntil']),
         hourlyEnabled: m['hourlyEnabled'] as bool? ?? false,
         hourlyLimit: _int(m['hourlyLimit']),
         activeScheduleId: (m['activeSchedule'] as Map?)?['id'] as String?,
@@ -170,6 +175,9 @@ class AppConfig {
       );
 
   bool get isManaged => managedBy != null;
+
+  /// The parent paused parent control: no limits or locks for now.
+  bool get isParentPaused => isManaged && DateTime.now().millisecondsSinceEpoch < parentPausedUntil;
 
   int get allowanceToday => budget + extraToday + earnedToday;
 

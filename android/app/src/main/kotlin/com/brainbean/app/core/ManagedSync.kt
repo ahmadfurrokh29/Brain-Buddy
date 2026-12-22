@@ -7,6 +7,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
+import com.brainbean.app.service.ReelCounterService
 
 /**
  * Parent control on the child's phone. Listens to links/{uid}: while it exists, a parent's phone manages this
@@ -61,21 +62,28 @@ object ManagedSync {
             if (snap.metadata.isFromCache) return
             if (config.isManaged) {
                 config.clearManaged()
+                ReelCounterService.instance?.parentRulesChanged()
                 CountBus.emit()
             }
             return
         }
         val wasManaged = config.isManaged
-        apply(context, parentUid, snap.getString("parentName") ?: "Parent", snap.get("config") as? Map<*, *>)
+        apply(
+            context, parentUid, snap.getString("parentName") ?: "Parent", snap.get("config") as? Map<*, *>,
+            pausedUntil = (snap.get("pausedUntil") as? Number)?.toLong() ?: 0L,
+        )
         // Report once when the link starts; after that every 30 minutes if reels were counted.
         if (!wasManaged) report(context, force = true)
     }
 
     /** Applies a parent's link and settings (from the listener above, or from the app when it sees them first). */
-    fun apply(context: Context, parentUid: String, parentName: String, settings: Map<*, *>?) {
+    fun apply(context: Context, parentUid: String, parentName: String, settings: Map<*, *>?, pausedUntil: Long? = null) {
         val config = Config(context)
         config.setManaged(parentUid, parentName)
         if (settings != null) config.applyFromParent(settings)
+        if (pausedUntil != null) config.parentPausedUntil = pausedUntil
+        // A pause starting or ending changes what the counter blocks right now.
+        ReelCounterService.instance?.parentRulesChanged()
         CountBus.emit()
     }
 
@@ -85,7 +93,7 @@ object ManagedSync {
         if (!config.isManaged || !SessionGuard.held(context)) return
         val uid = try { FirebaseAuth.getInstance().currentUser?.uid } catch (_: Exception) { null } ?: return
         val now = System.currentTimeMillis()
-        val day = config.today(now)
+        val day = config.today()
         if (!force && day == lastReportedDay && (!pending || now - lastReport < MIN_REPORT_GAP_MS)) return
         lastReport = now
         pending = false

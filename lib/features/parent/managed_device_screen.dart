@@ -45,6 +45,7 @@ class ManagedDeviceScreen extends ConsumerWidget {
                   header: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                     if (d.switchTo != null) _SwitchRequest(device: d),
                     _DeviceHeader(device: d),
+                    _PauseCard(device: d),
                   ]),
                 ),
               ),
@@ -149,4 +150,75 @@ class _DeviceHeader extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Pause parent control for a while: no limits or locks, and Brain Bean's settings open on the child's phone
+/// (to fix something there). Reels are still counted. It turns back on by itself.
+class _PauseCard extends ConsumerWidget {
+  final LinkedDevice device;
+  const _PauseCard({required this.device});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final repo = ref.read(parentControlRepoProvider);
+    Future<void> save(int until) async {
+      try {
+        await repo.setPause(device.childUid, until);
+      } catch (e) {
+        if (context.mounted) showSnack(context, problemText(e));
+      }
+    }
+
+    final paused = device.isPaused;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: BBCard(
+        color: paused ? BB.sun.withValues(alpha: 0.2) : null,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            Icon(paused ? Icons.pause_circle_filled_rounded : Icons.pause_circle_outline_rounded, size: 28, color: BB.mintDark),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(paused ? 'Parent control is paused' : 'Pause parent control',
+                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+            ),
+          ]),
+          const SizedBox(height: 6),
+          Text(paused
+              ? 'Paused ${pausedUntilText(device.pausedUntil)}. No limits or locks on ${device.childName}\'s phone, '
+                  'and Brain Bean\'s settings are open. Reels are still counted.'
+              : 'For a while: no limits or locks, and Brain Bean\'s settings open on ${device.childName}\'s phone '
+                  '(to fix something there). Reels are still counted, and it turns back on by itself.'),
+          const SizedBox(height: 12),
+          if (paused)
+            FilledButton(onPressed: () => save(0), child: const Text('Turn back on now'))
+          else
+            OutlinedButton.icon(
+              onPressed: () async {
+                final choice = await _choosePause(context);
+                if (choice != null) await save(choice.untilMs(DateTime.now(), dayStartHour: device.dayStartHour));
+              },
+              icon: const Icon(Icons.pause_rounded),
+              label: const Text('Pause'),
+            ),
+        ]),
+      ),
+    );
+  }
+
+  Future<PauseChoice?> _choosePause(BuildContext context) => showModalBottomSheet<PauseChoice>(
+        context: context,
+        showDragHandle: true,
+        builder: (context) => SafeArea(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Text('Pause parent control for', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
+            ),
+            for (final c in PauseChoice.values)
+              ListTile(title: Text(c.label), onTap: () => Navigator.pop(context, c)),
+            const SizedBox(height: 8),
+          ]),
+        ),
+      );
 }
