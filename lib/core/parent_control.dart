@@ -5,7 +5,7 @@ import 'dart:math';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/material.dart' show IconData, Icons;
+import 'package:flutter/material.dart' show Color, IconData, Icons;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
@@ -230,46 +230,87 @@ class ParentAlert {
     );
   }
 
-  /// What happened, in the same words as the notification (worker/src/index.js alertText), with times added.
-  String get text {
+  /// A short title for what happened, as in the notification (worker/src/index.js alertParts).
+  String get title => switch (type) {
+        'clock' => zone ? 'Time zone changed' : 'Clock changed',
+        'countingOff' => switch (reason) {
+            'switchedOff' => 'Counting turned off',
+            'missedRestart' => 'Counting was off',
+            _ => 'Counting stopped',
+          },
+        'settings' => switch (page) {
+            'appInfo' => 'App info blocked',
+            'accessibility' => 'Accessibility switch blocked',
+            'permissions' => 'Permissions blocked',
+            'uninstall' || 'store' => 'Uninstall blocked',
+            _ => 'Settings blocked',
+          },
+        'switch' => 'Sign-in on another phone',
+        _ => 'New alert',
+      };
+
+  /// One line of detail, as in the notification, with times added where the app knows them.
+  String get detail {
     switch (type) {
       case 'clock':
-        final what = zone ? 'time zone' : 'clock';
-        return 'The $what was changed (${durationText(byMs.abs())} ${byMs >= 0 ? 'forward' : 'back'}). '
-            'Limits still follow the real time.';
+        return 'Moved ${durationText(byMs.abs())} ${byMs >= 0 ? 'forward' : 'back'}. Limits still follow the real time.';
       case 'countingOff':
         switch (reason) {
           case 'switchedOff':
-            return "Reel counting was turned off (Brain Bean's accessibility switch).";
+            return "Brain Bean's accessibility switch was turned off.";
           case 'missedRestart':
             final span = from != null && to != null ? ' from ${_when(from!)} to ${_when(to!)}' : ' for a while';
-            return "Brain Bean wasn't running$span. The phone may have been restarted in safe mode.";
+            return "Brain Bean wasn't running$span (maybe safe mode).";
           default:
             return 'Reel counting has stopped running.';
         }
       case 'settings':
-        final what = switch (page) {
-          'appInfo' => "Brain Bean's App info (where it can be stopped or uninstalled)",
-          'accessibility' => "Brain Bean's accessibility switch (which turns counting off)",
-          'permissions' => "Brain Bean's permissions",
-          'uninstall' => 'uninstall Brain Bean',
-          'store' => "Brain Bean's Play Store page (to uninstall it)",
-          _ => "Brain Bean's settings",
+        return switch (page) {
+          'appInfo' => "Tried to open Brain Bean's App info.",
+          'accessibility' => 'Tried to turn reel counting off.',
+          'permissions' => "Tried to change Brain Bean's permissions.",
+          'uninstall' => 'Tried to uninstall Brain Bean.',
+          'store' => 'Tried to uninstall Brain Bean from the Play Store.',
+          _ => "Tried to open Brain Bean's settings.",
         };
-        return 'Tried to ${what.startsWith('uninstall') ? '' : 'open '}$what. It was blocked.';
       case 'switch':
-        return 'Tried to sign in on another phone${phone != null ? ' ($phone)' : ''}.';
+        return 'Tried to sign in on ${phone ?? 'another phone'}.';
       default:
-        return 'Something changed on this phone.';
+        return 'Open Brain Bean to see it.';
     }
   }
 
-  IconData get icon => switch (type) {
-        'clock' => Icons.schedule_rounded,
-        'switch' => Icons.phonelink_lock_rounded,
-        'settings' => Icons.lock_outline_rounded,
-        _ => Icons.visibility_off_rounded,
-      };
+  AlertLook get look => alertLook(type);
+}
+
+/// An alert's icon and colour: blocked settings in coral, clock changes in sun, counting off in grey,
+/// sign-ins in blue. Used by the alert list and the pop-up inside the app.
+typedef AlertLook = ({IconData icon, Color color});
+
+AlertLook alertLook(String? type) => switch (type) {
+      'settings' => (icon: Icons.lock_rounded, color: const Color(0xFFFF6B6B)),
+      'clock' => (icon: Icons.schedule_rounded, color: const Color(0xFFF2A900)),
+      'countingOff' => (icon: Icons.visibility_off_rounded, color: const Color(0xFF5B6573)),
+      'switch' => (icon: Icons.phonelink_lock_rounded, color: const Color(0xFF4D96FF)),
+      _ => (icon: Icons.notifications_rounded, color: const Color(0xFF2EC4A6)),
+    };
+
+/// "just now", "5 min ago", "2 hr ago", then "Yesterday 4:10 PM" or "Mon 4:10 PM".
+String agoText(DateTime t, {DateTime? now}) {
+  final n = now ?? DateTime.now();
+  final d = n.difference(t);
+  if (d.inMinutes < 1) return 'just now';
+  if (d.inMinutes < 60) return '${d.inMinutes} min ago';
+  final today = DateTime(n.year, n.month, n.day);
+  if (d.inHours < 6 || !t.isBefore(today)) return '${d.inHours} hr ago';
+  if (!t.isBefore(today.subtract(const Duration(days: 1)))) return 'Yesterday ${DateFormat.jm().format(t)}';
+  return _when(t, n);
+}
+
+/// Whether [t] is today (for the alert list's Today / Earlier).
+bool isToday(DateTime t, {DateTime? now}) {
+  final n = now ?? DateTime.now();
+  return t.year == n.year && t.month == n.month && t.day == n.day;
 }
 
 /// "1 day", "3 hours", "25 minutes" (same as the Worker).
@@ -287,9 +328,6 @@ String _when(DateTime t, [DateTime? now]) {
   final sameDay = t.year == n.year && t.month == n.month && t.day == n.day;
   return sameDay ? DateFormat.jm().format(t) : DateFormat('EEE').add_jm().format(t);
 }
-
-/// When an alert happened, for the alert list.
-String alertTimeText(DateTime t, {DateTime? now}) => _when(t, now);
 
 /// A plain message for a failed parent-control request.
 String problemText(Object e) {

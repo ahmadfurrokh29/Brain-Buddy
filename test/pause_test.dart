@@ -29,20 +29,32 @@ void main() {
     expect(plain(pausedUntilText(DateTime(2026, 12, 23, 4).millisecondsSinceEpoch, now: now)), 'until 4:00 AM tomorrow');
   });
 
-  test('alert wording matches the notifications', () {
+  test('alert titles and details match the notifications', () {
     ParentAlert a(Map<String, dynamic> m) => ParentAlert.fromMap('x', {'atMs': 0, ...m});
-    expect(a({'type': 'clock', 'byMs': 86400000, 'zone': false}).text,
-        'The clock was changed (1 day forward). Limits still follow the real time.');
-    expect(a({'type': 'clock', 'byMs': -18000000, 'zone': true}).text,
-        'The time zone was changed (5 hours back). Limits still follow the real time.');
-    expect(a({'type': 'countingOff', 'reason': 'switchedOff'}).text, "Reel counting was turned off (Brain Bean's accessibility switch).");
-    expect(a({'type': 'countingOff', 'reason': 'notRunning'}).text, 'Reel counting has stopped running.');
-    expect(a({'type': 'switch', 'phone': 'Samsung A52'}).text, 'Tried to sign in on another phone (Samsung A52).');
-    expect(a({'type': 'settings', 'page': 'accessibility'}).text,
-        "Tried to open Brain Bean's accessibility switch (which turns counting off). It was blocked.");
-    expect(a({'type': 'settings', 'page': 'uninstall'}).text, 'Tried to uninstall Brain Bean. It was blocked.');
+    String both(ParentAlert x) => '${x.title} | ${x.detail}';
+    expect(both(a({'type': 'clock', 'byMs': 86400000, 'zone': false})),
+        'Clock changed | Moved 1 day forward. Limits still follow the real time.');
+    expect(both(a({'type': 'clock', 'byMs': -18000000, 'zone': true})),
+        'Time zone changed | Moved 5 hours back. Limits still follow the real time.');
+    expect(both(a({'type': 'countingOff', 'reason': 'switchedOff'})),
+        "Counting turned off | Brain Bean's accessibility switch was turned off.");
+    expect(both(a({'type': 'settings', 'page': 'appInfo'})), "App info blocked | Tried to open Brain Bean's App info.");
+    expect(both(a({'type': 'settings', 'page': 'accessibility'})), 'Accessibility switch blocked | Tried to turn reel counting off.');
+    expect(both(a({'type': 'switch', 'phone': 'Samsung A52'})), 'Sign-in on another phone | Tried to sign in on Samsung A52.');
     expect(durationText(25 * 60000), '25 minutes');
     expect(durationText(3 * 3600000 + 600000), '3 hours');
+  });
+
+  test('alert times', () {
+    final n = DateTime(2026, 12, 23, 15, 0);
+    String plain(String s) => s.replaceAll('\u202f', ' ');
+    expect(agoText(n.subtract(const Duration(seconds: 20)), now: n), 'just now');
+    expect(agoText(n.subtract(const Duration(minutes: 5)), now: n), '5 min ago');
+    expect(agoText(n.subtract(const Duration(hours: 2)), now: n), '2 hr ago');
+    expect(plain(agoText(DateTime(2026, 12, 22, 16, 10), now: n)), 'Yesterday 4:10 PM');
+    expect(plain(agoText(DateTime(2026, 12, 21, 16, 10), now: n)), 'Mon 4:10 PM');
+    expect(isToday(DateTime(2026, 12, 23, 0, 5), now: n), isTrue);
+    expect(isToday(DateTime(2026, 12, 22, 23, 55), now: n), isFalse);
   });
 
   test('unread alerts never go below zero', () {

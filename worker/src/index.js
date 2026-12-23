@@ -179,15 +179,22 @@ async function parentAlert(request, env, ctx) {
     // One notification per child's phone: a newer alert replaces it, with how many are waiting. The app takes
     // it away when the parent opens that phone's alerts (tag "alert-<uid>").
     const unread = Math.max(1, num(link.fields?.alertCount) - num(link.fields?.alertsSeen));
-    const title = unread > 1 ? `⚠️ ${phone} · ${unread} new alerts` : `⚠️ ${phone}`;
+    const parts = alertParts(alert.fields ?? {});
+    const text = unread > 1 ? `${phone} · ${unread} new alerts\n${parts.detail}` : `${phone} · ${parts.detail}`;
     const send = await fetch(`https://fcm.googleapis.com/v1/projects/${projectId}/messages:send`, {
       method: 'POST',
       headers: { ...auth, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         message: {
           token: pushToken,
-          notification: { title, body: alertText(alert.fields ?? {}) },
-          data: { type: 'parentAlert', childUid: uid, route: `/parent/device/${uid}` },
+          notification: { title: parts.title, body: text },
+          data: {
+            type: 'parentAlert',
+            childUid: uid,
+            route: `/parent/device/${uid}`,
+            alertType: alert.fields?.type?.stringValue ?? '',
+            page: alert.fields?.page?.stringValue ?? '',
+          },
           android: { priority: 'high', notification: { channel_id: 'parent_alerts', tag: `alert-${uid}` } },
         },
       }),
@@ -219,37 +226,41 @@ async function parentAlert(request, env, ctx) {
   }
 }
 
-/** The notification text for an alert (Firestore REST fields). The app words its alert list the same way. */
-export function alertText(f) {
-  const num = (v) => Number(v?.integerValue ?? v?.doubleValue ?? 0);
+/**
+ * An alert's notification: a short title for what happened and one line of detail (Firestore REST fields).
+ * The app words its alert list the same way (lib/core/parent_control.dart, ParentAlert).
+ */
+export function alertParts(f) {
   switch (f.type?.stringValue) {
     case 'clock': {
       const by = num(f.byMs);
-      const what = f.zone?.booleanValue ? 'time zone' : 'clock';
-      return `The ${what} was changed (${duration(Math.abs(by))} ${by >= 0 ? 'forward' : 'back'}). Limits still follow the real time.`;
+      const zone = f.zone?.booleanValue;
+      return {
+        title: zone ? 'Time zone changed' : 'Clock changed',
+        detail: `Moved ${duration(Math.abs(by))} ${by >= 0 ? 'forward' : 'back'}. Limits still follow the real time.`,
+      };
     }
     case 'countingOff':
       switch (f.reason?.stringValue) {
-        case 'switchedOff': return "Reel counting was turned off (Brain Bean's accessibility switch).";
-        case 'missedRestart': return "Brain Bean wasn't running for a while. The phone may have been restarted in safe mode.";
-        default: return 'Reel counting has stopped running.';
+        case 'switchedOff': return { title: 'Counting turned off', detail: "Brain Bean's accessibility switch was turned off." };
+        case 'missedRestart': return { title: 'Counting was off', detail: "Brain Bean wasn't running for a while (maybe safe mode)." };
+        default: return { title: 'Counting stopped', detail: 'Reel counting has stopped running.' };
       }
-    case 'settings': {
-      const page = {
-        appInfo: "Brain Bean's App info (where it can be stopped or uninstalled)",
-        accessibility: "Brain Bean's accessibility switch (which turns counting off)",
-        permissions: "Brain Bean's permissions",
-        uninstall: 'uninstall Brain Bean',
-        store: "Brain Bean's Play Store page (to uninstall it)",
-      }[f.page?.stringValue] ?? "Brain Bean's settings";
-      return `Tried to ${page.startsWith('uninstall') ? '' : 'open '}${page}. It was blocked.`;
-    }
+    case 'settings':
+      switch (f.page?.stringValue) {
+        case 'appInfo': return { title: 'App info blocked', detail: "Tried to open Brain Bean's App info." };
+        case 'accessibility': return { title: 'Accessibility switch blocked', detail: 'Tried to turn reel counting off.' };
+        case 'permissions': return { title: 'Permissions blocked', detail: "Tried to change Brain Bean's permissions." };
+        case 'uninstall': return { title: 'Uninstall blocked', detail: 'Tried to uninstall Brain Bean.' };
+        case 'store': return { title: 'Uninstall blocked', detail: 'Tried to uninstall Brain Bean from the Play Store.' };
+        default: return { title: 'Settings blocked', detail: "Tried to open Brain Bean's settings." };
+      }
     case 'switch': {
       const phone = f.phone?.stringValue;
-      return `Tried to sign in on another phone${phone ? ` (${phone})` : ''}. Open Brain Bean to allow or refuse it.`;
+      return { title: 'Sign-in on another phone', detail: `Tried to sign in on ${phone || 'another phone'}.` };
     }
     default:
-      return 'Something changed on this phone. Open Brain Bean to see it.';
+      return { title: 'New alert', detail: 'Open Brain Bean to see it.' };
   }
 }
 

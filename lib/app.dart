@@ -6,6 +6,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 
 import 'core/app_data.dart';
 import 'core/nudges.dart';
+import 'core/parent_control.dart' show AlertLook, alertLook;
 import 'core/providers.dart';
 import 'core/squads.dart';
 import 'core/startup.dart';
@@ -30,6 +31,7 @@ import 'features/squads/squad_detail_screen.dart';
 import 'features/squads/squads_screen.dart';
 import 'features/shell/main_shell.dart';
 import 'theme/app_theme.dart';
+import 'widgets/push_popup.dart';
 
 final _router = GoRouter(
   initialLocation: '/splash',
@@ -107,11 +109,28 @@ class _BrainBuddyAppState extends ConsumerState<BrainBuddyApp> {
       final n = m.notification;
       if (n == null) return;
       final route = pushRoute(m);
-      _messenger.currentState?.showSnackBar(SnackBar(
-        content: Text('${n.title ?? ''}\n${n.body ?? ''}'),
-        duration: Duration(seconds: route != null ? 8 : 4),
-        action: route != null ? SnackBarAction(label: 'Open', onPressed: () => _router.push(route)) : null,
-      ));
+      final messenger = _messenger.currentState;
+      // The app's own screens are under its theme: a dark-mode phone gets the dark card.
+      final screen = _router.routerDelegate.navigatorKey.currentContext;
+      if (messenger == null || screen == null || !screen.mounted) return;
+      final dark = Theme.of(screen).brightness == Brightness.dark;
+      final AlertLook look = m.data['type'] == 'parentAlert'
+          ? alertLook(m.data['alertType'] as String?)
+          : (icon: Icons.waving_hand_rounded, color: BB.mint);
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(pushPopup(
+          dark: dark,
+          title: n.title ?? 'Brain Bean',
+          body: n.body ?? '',
+          look: look,
+          onView: route == null
+              ? null
+              : () {
+                  messenger.hideCurrentSnackBar();
+                  _router.push(route);
+                },
+        ));
     });
     // A tapped notification: opens its page (a parent alert opens that child's phone).
     FirebaseMessaging.onMessageOpenedApp.listen((m) => _openPushRoute(pushRoute(m)));

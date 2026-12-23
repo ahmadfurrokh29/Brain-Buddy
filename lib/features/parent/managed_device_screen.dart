@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -225,7 +227,8 @@ class _PauseCard extends ConsumerWidget {
       );
 }
 
-/// What happened on the child's phone (newest first). Alerts that were new when the page opened get a dot;
+/// What happened on the child's phone, as a stack: the newest alert on top with the others peeking out behind
+/// it; a tap opens the full list (Today / Earlier). Alerts that were new when the page opened get a dot;
 /// opening the page marks them as seen.
 class _AlertsCard extends ConsumerStatefulWidget {
   final LinkedDevice device;
@@ -238,7 +241,7 @@ class _AlertsCard extends ConsumerStatefulWidget {
 class _AlertsCardState extends ConsumerState<_AlertsCard> {
   /// How many of the newest alerts were unread when they arrived on this page.
   int _new = 0;
-  bool _all = false;
+  bool _open = false;
 
   @override
   void initState() {
@@ -265,7 +268,11 @@ class _AlertsCardState extends ConsumerState<_AlertsCard> {
   Future<void> _clear(List<ParentAlert> alerts) async {
     try {
       await ref.read(parentControlRepoProvider).clearAlerts(widget.device.childUid, alerts);
-      if (mounted) setState(() => _new = 0);
+      if (!mounted) return;
+      setState(() {
+        _new = 0;
+        _open = false;
+      });
     } catch (e) {
       if (mounted) showSnack(context, problemText(e));
     }
@@ -275,63 +282,147 @@ class _AlertsCardState extends ConsumerState<_AlertsCard> {
   Widget build(BuildContext context) {
     final alerts = ref.watch(parentAlertsProvider(widget.device.childUid)).value ?? const <ParentAlert>[];
     if (alerts.isEmpty) return const SizedBox.shrink();
-    final shown = _all ? alerts : alerts.take(3).toList();
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: BBCard(
-        color: _new > 0 ? BB.coral.withValues(alpha: 0.08) : null,
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Row(children: [
-            Expanded(
-              child: Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                const Text('Alerts', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-                if (_new > 0)
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                    decoration: BoxDecoration(color: BB.coral, borderRadius: BorderRadius.circular(10)),
-                    child: Text('$_new new', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12)),
-                  ),
-              ]),
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          const Text('Alerts', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
+          if (_new > 0) ...[
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(color: BB.coral, borderRadius: BorderRadius.circular(10)),
+              child: Text('$_new new', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12)),
             ),
-            // Alerts stay as a history until cleared.
-            TextButton(onPressed: () => _clear(alerts), child: const Text('Clear')),
-          ]),
-          const SizedBox(height: 4),
-          for (var i = 0; i < shown.length; i++) _AlertRow(alert: shown[i], isNew: i < _new),
-          if (alerts.length > 3)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton(
-                onPressed: () => setState(() => _all = !_all),
-                child: Text(_all ? 'Show fewer' : 'Show all (${alerts.length})'),
-              ),
-            ),
+          ],
+          const Spacer(),
+          if (_open) TextButton(onPressed: () => setState(() => _open = false), child: const Text('Show less')),
+          // Alerts stay as a history until cleared.
+          TextButton(onPressed: () => _clear(alerts), child: const Text('Clear')),
         ]),
+        const SizedBox(height: 4),
+        AnimatedSize(
+          duration: const Duration(milliseconds: 250),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: _open ? _list(alerts) : _stack(alerts),
+        ),
+      ]),
+    );
+  }
+
+  /// The newest alert, with up to two cards peeking out behind it.
+  Widget _stack(List<ParentAlert> alerts) {
+    final behind = min(alerts.length - 1, 2);
+    const step = 7.0;
+    return GestureDetector(
+      onTap: behind > 0 ? () => setState(() => _open = true) : null,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Stack(clipBehavior: Clip.none, children: [
+          for (var i = behind; i >= 1; i--)
+            Positioned(
+              left: 12.0 * i,
+              right: 12.0 * i,
+              top: 0,
+              bottom: -step * i,
+              child: _CardShell(faded: i == 1 ? 0.75 : 0.5, child: const SizedBox.expand()),
+            ),
+          _AlertTile(alert: alerts.first, isNew: _new > 0),
+        ]),
+        SizedBox(height: step * behind + (behind > 0 ? 8 : 0)),
+        if (behind > 0)
+          Center(
+            child: Text('Tap to see ${alerts.length - 1} more',
+                style: TextStyle(color: context.muted, fontSize: 12, fontWeight: FontWeight.w700)),
+          ),
+      ]),
+    );
+  }
+
+  /// Every alert, newest first, under Today and Earlier.
+  Widget _list(List<ParentAlert> alerts) {
+    final today = [for (final a in alerts) if (isToday(a.at)) a];
+    final earlier = [for (final a in alerts) if (!isToday(a.at)) a];
+    Widget group(String label, List<ParentAlert> items, int offset) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 4, bottom: 6, left: 4),
+              child: Text(label.toUpperCase(),
+                  style: TextStyle(color: context.muted, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 0.8)),
+            ),
+            for (var i = 0; i < items.length; i++)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: _AlertTile(alert: items[i], isNew: offset + i < _new),
+              ),
+          ],
+        );
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (today.isNotEmpty) group('Today', today, 0),
+      if (earlier.isNotEmpty) group('Earlier', earlier, today.length),
+    ]);
+  }
+}
+
+/// A rounded card with a soft border and shadow (the alert tiles, and the cards behind the stack).
+class _CardShell extends StatelessWidget {
+  final Widget child;
+  final double faded;
+  const _CardShell({required this.child, this.faded = 1});
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final surface = dark ? BB.nightCard : Colors.white;
+    return Container(
+      decoration: BoxDecoration(
+        color: Color.lerp(dark ? BB.night : BB.cloud, surface, faded),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: dark ? BB.nightBorder : const Color(0x14000000)),
+        boxShadow: faded == 1 && !dark ? const [BoxShadow(color: Color(0x0F000000), blurRadius: 12, offset: Offset(0, 4))] : null,
       ),
+      child: child,
     );
   }
 }
 
-class _AlertRow extends StatelessWidget {
+class _AlertTile extends StatelessWidget {
   final ParentAlert alert;
   final bool isNew;
-  const _AlertRow({required this.alert, required this.isNew});
+  const _AlertTile({required this.alert, required this.isNew});
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Icon(alert.icon, size: 22, color: isNew ? BB.coral : context.muted),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(alert.text, style: TextStyle(fontWeight: isNew ? FontWeight.w800 : FontWeight.w500)),
-            Text(alertTimeText(alert.at), style: TextStyle(color: context.muted, fontSize: 12)),
-          ]),
-        ),
-        if (isNew) const Padding(padding: EdgeInsets.only(top: 6, left: 6), child: CircleAvatar(radius: 4, backgroundColor: BB.coral)),
-      ]),
+    final look = alert.look;
+    return _CardShell(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(color: look.color.withValues(alpha: 0.14), shape: BoxShape.circle),
+            child: Icon(look.icon, color: look.color, size: 21),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(child: Text(alert.title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15))),
+                const SizedBox(width: 8),
+                Text(agoText(alert.at), style: TextStyle(color: context.muted, fontSize: 12)),
+                if (isNew) ...[
+                  const SizedBox(width: 6),
+                  const Padding(padding: EdgeInsets.only(top: 4), child: CircleAvatar(radius: 4, backgroundColor: BB.coral)),
+                ],
+              ]),
+              const SizedBox(height: 3),
+              Text(alert.detail, style: TextStyle(color: context.muted, fontSize: 13.5, height: 1.3)),
+            ]),
+          ),
+        ]),
+      ),
     );
   }
 }
