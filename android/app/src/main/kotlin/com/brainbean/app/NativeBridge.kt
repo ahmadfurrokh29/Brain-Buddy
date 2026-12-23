@@ -164,6 +164,13 @@ class NativeBridge(private val activity: Activity, messenger: BinaryMessenger) {
             true
         }
         "getStatus" -> status()
+        // The parent opened a child's alerts: take that phone's notification (and the icon's badge) away.
+        "clearAlertNotification" -> {
+            val uid = call.argument<String>("childUid") ?: ""
+            // Notifications from Firebase Messaging with a tag are posted with id 0.
+            activity.getSystemService(android.app.NotificationManager::class.java)?.cancel("alert-$uid", 0)
+            true
+        }
         "getDay" -> db.daySummary(call.argument<String>("day") ?: config.today())
         "getDays" -> {
             val count = call.argument<Int>("count") ?: 7

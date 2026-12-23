@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/parent_control.dart';
+import '../../core/providers.dart' show bridgeProvider;
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 import '../limits/limits_editor.dart';
@@ -253,6 +254,8 @@ class _AlertsCardState extends ConsumerState<_AlertsCard> {
   }
 
   void _markSeen() {
+    // The notification about this phone goes too (and the badge on Brain Bean's icon with it).
+    ref.read(bridgeProvider).clearAlertNotification(widget.device.childUid).catchError((Object _) {});
     final unread = widget.device.unreadAlerts;
     if (unread <= 0) return;
     _new += unread;

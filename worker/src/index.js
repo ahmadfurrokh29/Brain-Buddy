@@ -176,15 +176,19 @@ async function parentAlert(request, env, ctx) {
     }
 
     const phone = link.fields?.deviceName?.stringValue || 'Your child\'s phone';
+    // One notification per child's phone: a newer alert replaces it, with how many are waiting. The app takes
+    // it away when the parent opens that phone's alerts (tag "alert-<uid>").
+    const unread = Math.max(1, num(link.fields?.alertCount) - num(link.fields?.alertsSeen));
+    const title = unread > 1 ? `⚠️ ${phone} · ${unread} new alerts` : `⚠️ ${phone}`;
     const send = await fetch(`https://fcm.googleapis.com/v1/projects/${projectId}/messages:send`, {
       method: 'POST',
       headers: { ...auth, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         message: {
           token: pushToken,
-          notification: { title: `⚠️ ${phone}`, body: alertText(alert.fields ?? {}) },
+          notification: { title, body: alertText(alert.fields ?? {}) },
           data: { type: 'parentAlert', childUid: uid, route: `/parent/device/${uid}` },
-          android: { priority: 'high', notification: { channel_id: 'parent_alerts' } },
+          android: { priority: 'high', notification: { channel_id: 'parent_alerts', tag: `alert-${uid}` } },
         },
       }),
     });
@@ -443,6 +447,10 @@ async function cleanSquad(squad, base, auth, now, call, result) {
     body: JSON.stringify({ writes }),
   });
   if (!commit.ok) console.log('squad clean-up failed for', squad.name, commit.status, await commit.text());
+}
+
+function num(v) {
+  return Number(v?.integerValue ?? v?.doubleValue ?? 0);
 }
 
 function json(body, status = 200) {

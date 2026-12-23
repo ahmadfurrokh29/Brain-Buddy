@@ -31,6 +31,10 @@ class NativeBridge {
 
   Future<void> setSessionHeld(bool held) => _method.invokeMethod('setSessionHeld', held);
 
+  /// Removes the notification about a child's phone's alerts (once the parent has opened them).
+  Future<void> clearAlertNotification(String childUid) =>
+      _method.invokeMethod('clearAlertNotification', {'childUid': childUid});
+
   /// The phone that took the account, if this phone was signed out because of it (asked once).
   Future<String?> takeSignedOutBy() => _method.invokeMethod<String>('takeSignedOutBy');
 

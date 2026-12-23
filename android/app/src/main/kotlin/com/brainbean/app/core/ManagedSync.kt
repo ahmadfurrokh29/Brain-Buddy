@@ -80,13 +80,15 @@ object ManagedSync {
     /** Applies a parent's link and settings (from the listener above, or from the app when it sees them first). */
     fun apply(context: Context, parentUid: String, parentName: String, settings: Map<*, *>?, pausedUntil: Long? = null) {
         val config = Config(context)
+        val before = config.isManaged to config.parentPausedUntil
         config.setManaged(parentUid, parentName)
         if (settings != null) config.applyFromParent(settings)
         if (pausedUntil != null) config.parentPausedUntil = pausedUntil
         // The hourly "is counting on?" check, which tells the parent if it was turned off.
         CountingCheck.schedule(context)
-        // A pause starting or ending changes what the counter blocks right now.
-        ReelCounterService.instance?.parentRulesChanged()
+        // Starting parent control, or a pause starting or ending, changes what the counter blocks right now.
+        // Other changes to the link (this phone's own reports and alerts) don't.
+        if ((config.isManaged to config.parentPausedUntil) != before) ReelCounterService.instance?.parentRulesChanged()
         CountBus.emit()
     }
 

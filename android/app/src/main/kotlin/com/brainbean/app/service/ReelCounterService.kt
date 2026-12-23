@@ -631,44 +631,50 @@ class ReelCounterService : AccessibilityService() {
     private fun scheduleGuardCheck() {
         if (guardScheduled) return
         guardScheduled = true
-        main.postDelayed(guardCheck, 150)
+        main.postDelayed(guardCheck, 80)
     }
 
     private fun checkGuard() {
         if (!config.isGuarded()) return
-        // Going home takes a moment; the page is still on screen meanwhile.
-        if (SystemClock.uptimeMillis() - guardBlockedAt < 1500) return
+        // The notice is already covering the page (it leaves only when OK is tapped), or Back is still going through.
+        if (overlays.isLockShowing || SystemClock.uptimeMillis() - guardBlockedAt < 1500) return
         val root = rootInActiveWindow ?: return
         val pkg = root.packageName?.toString() ?: return
         if (pkg !in SettingsGuard.PACKAGES) return
         val page = SettingsGuard.protectedPage(root, pkg, guardNames) ?: return
-        log("protected page ($page) in $pkg: going back")
-        guardBlockedAt = SystemClock.uptimeMillis()
-        // Back to the page before (the list of apps, the accessibility list…), not out of Settings altogether.
-        performGlobalAction(GLOBAL_ACTION_BACK)
+        log("protected page ($page) in $pkg: covered")
         CountingCheck.settingsBlocked(this, page)
         val parent = config.managedBy.ifEmpty { "your parent" }
-        // After the Back has gone through, so the notice itself doesn't catch it.
-        main.postDelayed({
-            safe("guardNotice") {
-                overlays.showHardLock(
-                    "Ask $parent",
-                    "$parent manages Brain Bean on this phone, so its settings are locked. If something needs " +
-                        "changing, $parent can pause parent control from their phone.",
-                    emergencyLeft = 0,
-                    onClose = {},
-                    onEmergency = null,
-                    closeLabel = "OK",
-                )
-            }
-        }, 350)
+        // Covers the page at once and stays until OK, which goes back to the page before (the list of apps,
+        // the accessibility list…), not out of Settings altogether.
+        overlays.showHardLock(
+            "Ask $parent",
+            "$parent manages Brain Bean on this phone, so its settings are locked. If something needs " +
+                "changing, $parent can pause parent control from their phone.",
+            emergencyLeft = 0,
+            onClose = {
+                safe("guardOk") {
+                    // Unless the child already left it with the phone's own Back button.
+                    val now = rootInActiveWindow
+                    val still = now?.packageName?.toString()?.let { p ->
+                        p in SettingsGuard.PACKAGES && SettingsGuard.protectedPage(now, p, guardNames) != null
+                    } ?: false
+                    guardBlockedAt = SystemClock.uptimeMillis()
+                    if (still) performGlobalAction(GLOBAL_ACTION_BACK)
+                }
+            },
+            onEmergency = null,
+            closeLabel = "OK",
+        )
     }
 
-    /** The parent's link changed (linked, unlinked, paused or resumed): apply it to what's blocked now. */
+    /** Parent control started, ended, or was paused or resumed: apply it to what's blocked now. */
     fun parentRulesChanged() = main.post {
         safe("parentRules") {
             updateWatchedApps()
-            if (overlays.isLockShowing) recheckLock() else if (reelsPkg != null) enforceLimits()
+            // Only a reel lock is re-checked: the "Ask your parent" notice over Settings stays until OK.
+            if (reelsPkg == null) return@safe
+            if (overlays.isLockShowing) recheckLock() else enforceLimits()
         }
     }
 
