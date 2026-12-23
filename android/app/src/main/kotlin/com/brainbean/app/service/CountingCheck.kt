@@ -77,7 +77,7 @@ class CountingCheck : JobService() {
             val p = prefs(ctx)
             if (p.getBoolean("reported", false)) return
             p.edit().putBoolean("reported", true).apply()
-            val now = TrustedClock.now(ctx)
+            val now = TrustedClock.realNow(ctx)
             ParentAlerts.queue(ctx, "off-$now", mapOf("type" to "countingOff", "reason" to reason, "atMs" to now))
         }
 
@@ -86,7 +86,7 @@ class CountingCheck : JobService() {
          * 30 minutes: the alert id is the same within those 30 minutes, so repeats are dropped.
          */
         fun settingsBlocked(ctx: Context, page: String) {
-            val now = TrustedClock.now(ctx)
+            val now = TrustedClock.realNow(ctx)
             ParentAlerts.queue(
                 ctx, "settings-$page-${now / (30 * 60_000L)}",
                 mapOf("type" to "settings", "page" to page, "atMs" to now),
@@ -107,17 +107,17 @@ class CountingCheck : JobService() {
             val aliveAt = p.getLong("aliveAt", 0L)
             val config = Config(ctx)
             if (config.isGuarded() && boot >= 0 && lastBoot >= 0 && boot > lastBoot + 1 && aliveAt > 0) {
-                val now = config.trustedNow()
+                val now = TrustedClock.realNow(ctx)
                 ParentAlerts.queue(
                     ctx, "boot-$boot",
                     mapOf("type" to "countingOff", "reason" to "missedRestart", "atMs" to now, "fromMs" to aliveAt, "toMs" to now),
                 )
             }
-            p.edit().putInt("boot", boot).putLong("aliveAt", config.trustedNow()).apply()
+            p.edit().putInt("boot", boot).putLong("aliveAt", TrustedClock.realNow(ctx)).apply()
         }
 
         /** The counter is running now (called once a minute). */
-        fun alive(ctx: Context) = prefs(ctx).edit().putLong("aliveAt", Config(ctx).trustedNow()).apply()
+        fun alive(ctx: Context) = prefs(ctx).edit().putLong("aliveAt", TrustedClock.realNow(ctx)).apply()
 
         private fun bootCount(ctx: Context) = try {
             Settings.Global.getInt(ctx.contentResolver, Settings.Global.BOOT_COUNT)

@@ -23,6 +23,16 @@ object TrustedClock {
 
     fun now(context: Context): Long = System.currentTimeMillis() - prefs(context).getLong("skew", 0L)
 
+    /**
+     * The real moment, for telling the parent when something happened. [now] also undoes time zone changes
+     * (so the day doesn't start early), which would put alerts hours off on the parent's phone: only the clock
+     * part is taken off here.
+     */
+    fun realNow(context: Context): Long {
+        val p = prefs(context)
+        return System.currentTimeMillis() - (p.getLong("skew", 0L) - p.getLong("zoneSkew", 0L))
+    }
+
     private fun bootCount(context: Context) = try {
         Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT)
     } catch (_: Exception) {
@@ -63,13 +73,17 @@ object TrustedClock {
             wall = wall, elapsed = SystemClock.elapsedRealtime(), zoneChange = zoneChange,
         )
         if (counts(change)) {
-            val skew = p.getLong("skew", 0L) + change
-            p.edit().putLong("skew", skew).apply()
-            val at = wall - skew
+            p.edit()
+                .putLong("skew", p.getLong("skew", 0L) + change)
+                .putLong("zoneSkew", p.getLong("zoneSkew", 0L) + zoneChange)
+                .apply()
+            val at = realNow(context)
             ParentAlerts.queue(
                 context, "clock-$at",
                 mapOf("type" to "clock", "atMs" to at, "byMs" to change, "zone" to (zoneChange != 0)),
             )
+            // Right after the clock jumps the phone's connections can stall: try again shortly.
+            ParentAlerts.sendSoon(context)
         }
         anchor(context)
     }

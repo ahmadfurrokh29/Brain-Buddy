@@ -78,8 +78,11 @@ object SessionGuard {
         if (snap.metadata.hasPendingWrites() || snap.metadata.isFromCache) return
         val mine = deviceId(context)
         if (!snap.exists()) {
-            // Signed in before phones were tracked: this phone holds the account now.
-            if (held(context) || Config(context).lastBackupUid == uid) claim(uid, mine)
+            // Signed in before phones were tracked: this phone holds the account now. Only a phone that holds it:
+            // signing out frees the account (not held any more, then the record is deleted), and taking it back
+            // here, a moment before the sign-out finishes, would make the next phone ask to move it from this one.
+            // (A phone from before tracking claims it when Brain Bean is opened: SessionRepo.checkOnStart.)
+            if (held(context)) claim(uid, mine)
             return
         }
         val holder = snap.getString("deviceId")

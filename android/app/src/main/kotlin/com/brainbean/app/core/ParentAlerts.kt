@@ -1,6 +1,8 @@
 package com.brainbean.app.core
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
@@ -23,7 +25,8 @@ object ParentAlerts {
     private const val WORKER_URL = "https://brain-buddy-nudge.brainbuddy-app.workers.dev/alert"
     private const val PREFS = "bb_alerts"
     private const val MAX_WAITING = 20
-    private const val RETRY_GAP_MS = 5 * 60_000L
+    private const val RETRY_GAP_MS = 60_000L
+    private const val SOON_MS = 20_000L
 
     private val inFlight = HashSet<String>()
     private var lastTry = 0L
@@ -48,7 +51,13 @@ object ParentAlerts {
         send(context, force = true)
     }
 
-    /** Sends waiting alerts. Called once a minute by the counter; tries again 5 minutes after a failure. */
+    /** Tries the waiting alerts again in a few seconds (after the clock jumped, connections can stall). */
+    fun sendSoon(context: Context) {
+        val app = context.applicationContext
+        Handler(Looper.getMainLooper()).postDelayed({ send(app, force = true) }, SOON_MS)
+    }
+
+    /** Sends waiting alerts. Called once a minute by the counter; tries again a minute after a failure. */
     @Synchronized
     fun send(context: Context, force: Boolean = false) {
         val app = context.applicationContext

@@ -49,6 +49,13 @@ class NativeBridge(private val activity: Activity, messenger: BinaryMessenger) {
                 CloudBackup.backup(activity, force = true) { ok -> result.success(ok) }
                 return@setMethodCallHandler
             }
+            // This phone's push address (its Firebase installation id), for squad nudges and parent alerts.
+            if (call.method == "pushId") {
+                com.google.firebase.installations.FirebaseInstallations.getInstance().id
+                    .addOnSuccessListener { result.success(it) }
+                    .addOnFailureListener { result.success(null) }
+                return@setMethodCallHandler
+            }
             try {
                 result.success(handle(call))
             } catch (e: Exception) {

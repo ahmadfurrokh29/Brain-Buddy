@@ -31,6 +31,9 @@ class NativeBridge {
 
   Future<void> setSessionHeld(bool held) => _method.invokeMethod('setSessionHeld', held);
 
+  /// This phone's push address (null if it can't be read right now).
+  Future<String?> pushId() => _method.invokeMethod<String>('pushId');
+
   /// Removes the notification about a child's phone's alerts (once the parent has opened them).
   Future<void> clearAlertNotification(String childUid) =>
       _method.invokeMethod('clearAlertNotification', {'childUid': childUid});

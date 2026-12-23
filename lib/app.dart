@@ -101,7 +101,7 @@ class _BrainBuddyAppState extends ConsumerState<BrainBuddyApp> {
     ref.listenManual(authUserProvider, (prev, next) {
       if (next.value != null && prev?.value?.uid != next.value!.uid) {
         ref.read(squadsRepoProvider).refreshSync().catchError((_) {});
-        registerPushToken().catchError((Object e) => debugPrint('BrainBuddy push: could not register: $e'));
+        registerPushToken(ref.read(bridgeProvider).pushId).catchError((Object e) => debugPrint('BrainBuddy push: could not register: $e'));
       }
     }, fireImmediately: true);
     // A nudge or parent alert while Brain Bean is open: Android only shows pushes automatically in the background.

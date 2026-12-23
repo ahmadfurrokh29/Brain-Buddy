@@ -28,7 +28,9 @@ const INACTIVE_MS = 30 * 24 * 60 * 60 * 1000;
 // The free plan allows 50 outgoing requests per run; stop a little before that.
 const CLEANUP_REQUEST_BUDGET = 45;
 const NUDGES_PER_WINDOW = 3;
-const ALERTS_PER_WINDOW = 6;
+// Parent alert pushes per child's phone per hour. Each kind of alert already repeats at most every 30 minutes,
+// so this only stops a phone that has gone wrong; the alerts list still shows everything.
+const ALERTS_PER_WINDOW = 20;
 const WINDOW_MS = 60 * 60 * 1000;
 const JWKS_URL = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
 
