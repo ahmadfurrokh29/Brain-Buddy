@@ -80,15 +80,18 @@ object ManagedSync {
     /** Applies a parent's link and settings (from the listener above, or from the app when it sees them first). */
     fun apply(context: Context, parentUid: String, parentName: String, settings: Map<*, *>?, pausedUntil: Long? = null) {
         val config = Config(context)
-        val before = config.isManaged to config.parentPausedUntil
+        val before = Triple(config.isManaged, config.parentPausedUntil, config.parentMap())
         config.setManaged(parentUid, parentName)
         if (settings != null) config.applyFromParent(settings)
         if (pausedUntil != null) config.parentPausedUntil = pausedUntil
         // The hourly "is counting on?" check, which tells the parent if it was turned off.
         CountingCheck.schedule(context)
-        // Starting parent control, or a pause starting or ending, changes what the counter blocks right now.
-        // Other changes to the link (this phone's own reports and alerts) don't.
-        if ((config.isManaged to config.parentPausedUntil) != before) ReelCounterService.instance?.parentRulesChanged()
+        // Parent control starting, a pause starting or ending, or the parent changing the limits changes what the
+        // counter blocks right now. This phone's own writes to the link (reports, alerts) change none of these,
+        // so they don't touch a lock that's showing.
+        if (Triple(config.isManaged, config.parentPausedUntil, config.parentMap()) != before) {
+            ReelCounterService.instance?.parentRulesChanged()
+        }
         CountBus.emit()
     }
 
@@ -99,7 +102,7 @@ object ManagedSync {
         val uid = try { FirebaseAuth.getInstance().currentUser?.uid } catch (_: Exception) { null } ?: return
         val now = System.currentTimeMillis()
         val day = config.today()
-        if (!force && day == lastReportedDay && (!pending || now - lastReport < MIN_REPORT_GAP_MS)) return
+        if (!force && day == lastReportedDay && (!pending || now - lastReport in 0 until MIN_REPORT_GAP_MS)) return
         lastReport = now
         pending = false
         lastReportedDay = day

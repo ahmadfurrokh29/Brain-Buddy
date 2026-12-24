@@ -1,5 +1,6 @@
 package com.brainbean.app.service
 
+import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 
 /**
@@ -33,6 +34,21 @@ object SettingsGuard {
     )
 
     private const val MAX_NODES = 600
+    private const val PASS_MS = 60_000L
+
+    private var passKind: String? = null
+    private var passUntil = 0L
+
+    /**
+     * Brain Bean itself is sending the child to one of its pages to turn something on that it needs (its
+     * notifications, background activity): that page ([kind]) isn't covered for the next minute.
+     */
+    fun allowOnce(kind: String) {
+        passKind = kind
+        passUntil = SystemClock.uptimeMillis() + PASS_MS
+    }
+
+    fun isAllowed(kind: String) = kind == passKind && SystemClock.uptimeMillis() < passUntil
     private const val TITLE_TEXTS = 4
 
     private class Seen {
@@ -44,6 +60,8 @@ object SettingsGuard {
         var serviceName = false
         var appInfoButton = false
         var uninstall = false
+        /** "Uninstall" anywhere in a text: the uninstall prompt asks it, the update prompt doesn't. */
+        var uninstallWord = false
         var switches = 0
     }
 
@@ -55,7 +73,8 @@ object SettingsGuard {
         val seen = Seen()
         look(root, names, seen)
         return when {
-            pkg in INSTALLERS -> "uninstall".takeIf { seen.nameAnywhere }
+            // Installing an update shows the same prompt with Brain Bean's name: only uninstalling is stopped.
+            pkg in INSTALLERS -> "uninstall".takeIf { seen.nameAnywhere && seen.uninstallWord }
             pkg in PERMISSIONS -> "permissions".takeIf { seen.nameAnywhere }
             pkg == "com.android.vending" -> "store".takeIf { seen.nameAnywhere && seen.uninstall }
             // Its own page: the name as its title (among the first texts on screen), with app-info buttons or a
@@ -86,6 +105,7 @@ object SettingsGuard {
             }
             if (lower in APP_INFO_BUTTONS) seen.appInfoButton = true
             if (lower == "uninstall") seen.uninstall = true
+            if ("uninstall" in lower) seen.uninstallWord = true
         }
         if (node.className?.toString()?.contains("Switch") == true) seen.switches++
         for (i in 0 until node.childCount) {

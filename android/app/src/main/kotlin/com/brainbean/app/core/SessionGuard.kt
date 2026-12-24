@@ -1,7 +1,9 @@
 package com.brainbean.app.core
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Build
+import android.provider.Settings
 import android.util.Log
 import com.brainbean.app.service.ReelCounterService
 import com.brainbean.app.widget.BrainWidgetProvider
@@ -27,10 +29,23 @@ object SessionGuard {
     // Kept apart from the settings, which signing out clears.
     private fun prefs(c: Context) = c.applicationContext.getSharedPreferences("bb_device", Context.MODE_PRIVATE)
 
-    /** This install's id: a new one after reinstalling, so a reinstalled phone signs in like a new phone. */
+    /**
+     * This phone's id. Android's id for the phone stays the same when Brain Bean is reinstalled, so a reinstalled
+     * phone is still the phone that holds the account (no "Use Brain Bean on this phone?"). An id saved by an
+     * older version is kept, so phones already signed in don't look new.
+     */
     fun deviceId(c: Context): String {
         val p = prefs(c)
-        return p.getString("deviceId", null) ?: UUID.randomUUID().toString().also { p.edit().putString("deviceId", it).apply() }
+        p.getString("deviceId", null)?.let { return it }
+        @SuppressLint("HardwareIds")
+        val android = try {
+            Settings.Secure.getString(c.contentResolver, Settings.Secure.ANDROID_ID)
+        } catch (_: Exception) {
+            null
+        }
+        val id = android?.takeIf { it.isNotBlank() }?.let { "android-$it" } ?: UUID.randomUUID().toString()
+        p.edit().putString("deviceId", id).apply()
+        return id
     }
 
     fun deviceName(): String {

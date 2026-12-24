@@ -166,6 +166,8 @@ class ReelCounterService : AccessibilityService() {
                         homeOnUnlock = true
                     }
                 }
+                // Parent control: the clock or time zone was changed.
+                Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED -> TrustedClock.check(context)
                 Intent.ACTION_USER_PRESENT -> {
                     if (homeOnUnlock) {
                         homeOnUnlock = false
@@ -187,6 +189,8 @@ class ReelCounterService : AccessibilityService() {
             addAction(Intent.ACTION_CLOSE_SYSTEM_DIALOGS)
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_USER_PRESENT)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
         }
         try {
             if (Build.VERSION.SDK_INT >= 33) registerReceiver(systemEvents, filter, Context.RECEIVER_EXPORTED)
@@ -642,6 +646,7 @@ class ReelCounterService : AccessibilityService() {
         val pkg = root.packageName?.toString() ?: return
         if (pkg !in SettingsGuard.PACKAGES) return
         val page = SettingsGuard.protectedPage(root, pkg, guardNames) ?: return
+        if (SettingsGuard.isAllowed(page)) return
         log("protected page ($page) in $pkg: covered")
         CountingCheck.settingsBlocked(this, page)
         val parent = config.managedBy.ifEmpty { "your parent" }
@@ -1041,9 +1046,11 @@ class ReelCounterService : AccessibilityService() {
     private fun onTick() {
         // Once a minute: anything changed and 30 minutes since the last save? Then save online.
         val nowMs = System.currentTimeMillis()
-        if (nowMs - lastSaveCheck >= 60_000L) {
+        // Not "60 s by the phone's clock": set back a day, that would stop these (and the clock check) for a day.
+        if (nowMs - lastSaveCheck !in 0 until 60_000L) {
             lastSaveCheck = nowMs
             updateWatchedApps()
+            TrustedClock.check(this)
             CountingCheck.alive(this)
             ParentAlerts.send(this)
             CloudBackup.backup(this)

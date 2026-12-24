@@ -28,7 +28,7 @@ object SquadSync {
 
     fun sync(context: Context, force: Boolean = false) {
         val now = System.currentTimeMillis()
-        if (!force && (!pending || now - lastSync < MIN_GAP_MS)) return
+        if (!force && (!pending || now - lastSync in 0 until MIN_GAP_MS)) return
         val config = Config(context)
         val ids = squadIds(config)
         val user = try { FirebaseAuth.getInstance().currentUser } catch (_: Exception) { null } ?: return

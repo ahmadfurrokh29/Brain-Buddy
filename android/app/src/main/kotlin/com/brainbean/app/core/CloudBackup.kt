@@ -26,7 +26,8 @@ object CloudBackup {
     fun backup(context: Context, force: Boolean = false, onDone: ((Boolean) -> Unit)? = null) {
         val now = System.currentTimeMillis()
         val config = Config(context)
-        if (!force && (!config.needsSave || now - maxOf(lastRun, config.savedAt) < MIN_GAP_MS)) return
+        // A negative gap: the phone's clock was set back. Don't wait for it to catch up.
+        if (!force && (!config.needsSave || now - maxOf(lastRun, config.savedAt) in 0 until MIN_GAP_MS)) return
         val user = try { FirebaseAuth.getInstance().currentUser } catch (_: Exception) { null }
         // Only the phone that holds the account saves: a phone that just signed in mustn't overwrite the backup
         // before it has taken the account over and restored it.

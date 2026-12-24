@@ -47,6 +47,7 @@ object TrustedClock {
             .putLong("elapsed", SystemClock.elapsedRealtime())
             .putInt("boot", bootCount(context))
             .putInt("offset", TimeZone.getDefault().getOffset(wall))
+            .putString("zoneId", TimeZone.getDefault().id)
             .apply()
     }
 
@@ -67,7 +68,9 @@ object TrustedClock {
         val offset = TimeZone.getDefault().getOffset(wall)
         // Across a restart the clock jump can't be measured (the uptime timer started again); the zone still can.
         val sameBoot = p.contains("wall") && p.getInt("boot", -2) == bootCount(context)
-        val zoneChange = offset - p.getInt("offset", offset)
+        // Only picking another time zone counts. Summer time moving the same zone's clock is the phone's own doing.
+        val zoneId = TimeZone.getDefault().id
+        val zoneChange = zoneChange(p.getString("zoneId", zoneId)!!, p.getInt("offset", offset), zoneId, offset)
         val change = measure(
             anchorWall = if (sameBoot) p.getLong("wall", wall) else null, anchorElapsed = p.getLong("elapsed", 0L),
             wall = wall, elapsed = SystemClock.elapsedRealtime(), zoneChange = zoneChange,
@@ -95,6 +98,10 @@ object TrustedClock {
     fun measure(anchorWall: Long?, anchorElapsed: Long, wall: Long, elapsed: Long, zoneChange: Int): Long =
         (if (anchorWall != null) wall - (anchorWall + elapsed - anchorElapsed) else 0L) + zoneChange
 
+    /** How far picking another time zone moved the local time; 0 when it's the same zone (summer time). */
+    fun zoneChange(anchorZone: String, anchorOffset: Int, zone: String, offset: Int): Int =
+        if (zone != anchorZone) offset - anchorOffset else 0
+
     /** Big enough to be someone changing the clock, not the phone correcting itself. */
     fun counts(change: Long) = abs(change) >= MIN_CHANGE_MS
 
@@ -104,7 +111,15 @@ object TrustedClock {
         anchor(context)
     }
 
-    /** Android tells apps about clock and time zone changes even when they aren't running. */
+    /**
+     * Once a minute from the counter: catches a change even when Android's message about it didn't arrive
+     * (some phones don't wake apps for it). Measuring again right after a change finds nothing new.
+     */
+    fun check(context: Context) {
+        if (Config(context).isManaged) onChanged(context)
+    }
+
+    /** Android tells apps about clock and time zone changes (the counter also listens, and checks every minute). */
     class Receiver : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             try {

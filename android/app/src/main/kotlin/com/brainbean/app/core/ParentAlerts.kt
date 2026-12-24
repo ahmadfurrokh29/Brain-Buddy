@@ -27,8 +27,11 @@ object ParentAlerts {
     private const val MAX_WAITING = 20
     private const val RETRY_GAP_MS = 60_000L
     private const val SOON_MS = 20_000L
+    private val FINAL_ANSWERS = setOf(200, 400, 404, 429)
 
     private val inFlight = HashSet<String>()
+    /** Notifications being asked for right now (see [unpushed]). */
+    private val pushing = HashSet<String>()
     private var lastTry = 0L
 
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -62,13 +65,15 @@ object ParentAlerts {
     fun send(context: Context, force: Boolean = false) {
         val app = context.applicationContext
         val list = waiting(app)
-        if (list.length() == 0) return
+        val pushes = unpushed(app)
+        if (list.length() == 0 && pushes.isEmpty()) return
         val now = System.currentTimeMillis()
-        if (!force && now - lastTry < RETRY_GAP_MS) return
+        // A negative gap: the phone's clock was set back. Don't wait for it to catch up.
+        if (!force && now - lastTry in 0 until RETRY_GAP_MS) return
         lastTry = now
         val config = Config(app)
         if (!config.isManaged) {
-            prefs(app).edit().remove("waiting").apply()
+            prefs(app).edit().remove("waiting").remove(UNPUSHED).apply()
             return
         }
         if (!SessionGuard.held(app)) return
@@ -89,7 +94,8 @@ object ParentAlerts {
             batch.commit()
                 .addOnSuccessListener {
                     done(app, id)
-                    push(user, id)
+                    markUnpushed(app, id, true)
+                    push(app, user, id)
                 }
                 .addOnFailureListener { e ->
                     synchronized(this) { inFlight.remove(id) }
@@ -98,6 +104,22 @@ object ParentAlerts {
                     else Log.w("BrainBuddy", "Parent alert not saved yet: ${e.message}")
                 }
         }
+        // Saved alerts whose notification didn't go out yet (offline, or the Worker had a problem).
+        for (id in pushes) push(app, user, id)
+    }
+
+    /** Saved alerts still waiting for their notification to be sent. */
+    private const val UNPUSHED = "unpushed"
+
+    private fun unpushed(context: Context): Set<String> = prefs(context).getStringSet(UNPUSHED, null)?.toSet() ?: emptySet()
+
+    @Synchronized
+    private fun markUnpushed(context: Context, id: String, waiting: Boolean) {
+        val set = unpushed(context).toMutableSet()
+        if (waiting) set.add(id) else set.remove(id)
+        // A phone offline for long shouldn't keep a pile: the alerts are in the parent's list anyway.
+        while (set.size > MAX_WAITING) set.remove(set.first())
+        prefs(context).edit().putStringSet(UNPUSHED, set).apply()
     }
 
     @Synchronized
@@ -110,9 +132,16 @@ object ParentAlerts {
     }
 
     /** Asks the Worker to send the parent a notification about the saved alert. */
-    private fun push(user: FirebaseUser, id: String) {
-        user.getIdToken(false).addOnSuccessListener { result ->
-            val token = result.token ?: return@addOnSuccessListener
+    private fun push(context: Context, user: FirebaseUser, id: String) {
+        synchronized(this) { if (!pushing.add(id)) return }
+        user.getIdToken(false).addOnFailureListener {
+            synchronized(this) { pushing.remove(id) }
+        }.addOnSuccessListener { result ->
+            val token = result.token
+            if (token == null) {
+                synchronized(this) { pushing.remove(id) }
+                return@addOnSuccessListener
+            }
             Thread {
                 try {
                     val c = URL(WORKER_URL).openConnection() as HttpURLConnection
@@ -126,9 +155,14 @@ object ParentAlerts {
                     val code = c.responseCode
                     if (code != 200) Log.w("BrainBuddy", "Parent alert push: $code")
                     c.disconnect()
+                    // Sent, or an answer that won't change by asking again (no such alert, the parent's phone
+                    // has no notifications, too many this hour). A server problem is tried again next minute.
+                    if (code in FINAL_ANSWERS) markUnpushed(context, id, false)
                 } catch (e: Exception) {
-                    // The alert is saved: the parent still sees it in Brain Bean, just without a notification.
+                    // Offline: tried again next minute. The parent sees the alert in Brain Bean meanwhile.
                     Log.w("BrainBuddy", "Parent alert push failed: ${e.message}")
+                } finally {
+                    synchronized(this) { pushing.remove(id) }
                 }
             }.start()
         }

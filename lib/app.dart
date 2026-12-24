@@ -101,7 +101,7 @@ class _BrainBuddyAppState extends ConsumerState<BrainBuddyApp> {
     ref.listenManual(authUserProvider, (prev, next) {
       if (next.value != null && prev?.value?.uid != next.value!.uid) {
         ref.read(squadsRepoProvider).refreshSync().catchError((_) {});
-        registerPushToken(ref.read(bridgeProvider).pushId).catchError((Object e) => debugPrint('BrainBuddy push: could not register: $e'));
+        registerPushToken().catchError((Object e) => debugPrint('BrainBuddy push: could not register: $e'));
       }
     }, fireImmediately: true);
     // A nudge or parent alert while Brain Bean is open: Android only shows pushes automatically in the background.
@@ -128,7 +128,7 @@ class _BrainBuddyAppState extends ConsumerState<BrainBuddyApp> {
               ? null
               : () {
                   messenger.hideCurrentSnackBar();
-                  _router.push(route);
+                  _openPushRoute(route);
                 },
         ));
     });
@@ -143,7 +143,8 @@ class _BrainBuddyAppState extends ConsumerState<BrainBuddyApp> {
     // Still starting up or signing in: the splash screen opens it after Home.
     if (here == '/splash' || here.startsWith('/setup') || here == '/welcome') {
       pendingPushRoute = route;
-    } else {
+    } else if (here != route) {
+      // (Not when that child's page is open already: it shows the new alert by itself.)
       _router.push(route);
     }
   }

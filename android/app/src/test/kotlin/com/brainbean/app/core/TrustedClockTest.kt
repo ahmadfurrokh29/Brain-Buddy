@@ -37,4 +37,16 @@ class TrustedClockTest {
         assertEquals(10 * hour, change)
         assertTrue(TrustedClock.counts(change))
     }
+
+    @Test
+    fun pickingAnotherTimeZoneCounts() {
+        val change = TrustedClock.zoneChange("Asia/Karachi", (5 * hour).toInt(), "Asia/Tokyo", (9 * hour).toInt())
+        assertEquals((4 * hour).toInt(), change)
+        assertTrue(TrustedClock.counts(change.toLong()))
+    }
+
+    @Test
+    fun summerTimeInTheSameZoneIsNotATrick() {
+        assertEquals(0, TrustedClock.zoneChange("Europe/London", 0, "Europe/London", hour.toInt()))
+    }
 }

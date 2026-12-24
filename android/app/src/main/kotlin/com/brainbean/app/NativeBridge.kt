@@ -28,6 +28,7 @@ import com.brainbean.app.core.SessionGuard
 import com.brainbean.app.core.SquadSync
 import com.brainbean.app.core.TargetApps
 import com.brainbean.app.service.ReelCounterService
+import com.brainbean.app.service.SettingsGuard
 import com.brainbean.app.widget.BrainWidgetProvider
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.EventChannel
@@ -47,13 +48,6 @@ class NativeBridge(private val activity: Activity, messenger: BinaryMessenger) {
             // Answers once the upload has finished, so signing out never clears counts that aren't in the cloud yet.
             if (call.method == "backupAndWait") {
                 CloudBackup.backup(activity, force = true) { ok -> result.success(ok) }
-                return@setMethodCallHandler
-            }
-            // This phone's push address (its Firebase installation id), for squad nudges and parent alerts.
-            if (call.method == "pushId") {
-                com.google.firebase.installations.FirebaseInstallations.getInstance().id
-                    .addOnSuccessListener { result.success(it) }
-                    .addOnFailureListener { result.success(null) }
                 return@setMethodCallHandler
             }
             try {
@@ -207,10 +201,16 @@ class NativeBridge(private val activity: Activity, messenger: BinaryMessenger) {
         }
         "openAccessibilitySettings" -> open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         "openBatterySettings" -> requestBatteryExemption()
-        "openAppSettings" -> openAppSettings()
-        "openNotificationSettings" -> open(
-            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName),
-        )
+        "openAppSettings" -> {
+            // Background activity has to be allowed on App info: let it through while it's restricted.
+            if (isBackgroundRestricted()) SettingsGuard.allowOnce("appInfo")
+            openAppSettings()
+        }
+        "openNotificationSettings" -> {
+            // On a phone a parent manages, the page is let through while Brain Bean's notifications are off.
+            if (!NotificationManagerCompat.from(activity).areNotificationsEnabled()) SettingsGuard.allowOnce("permissions")
+            open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName))
+        }
         "requestNotifications" -> {
             if (Build.VERSION.SDK_INT >= 33) {
                 ActivityCompat.requestPermissions(activity, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 7)

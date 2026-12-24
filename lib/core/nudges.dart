@@ -13,8 +13,7 @@ const kNudgeWorkerUrl = 'https://brain-buddy-nudge.brainbuddy-app.workers.dev';
 bool get nudgesAvailable => kNudgeWorkerUrl.isNotEmpty;
 
 /// Saves this phone's push address so squad friends can nudge us. Only we can write it; only the Worker reads it.
-/// [pushId] reads the address straight from the phone (NativeBridge.pushId).
-Future<void> registerPushToken(Future<String?> Function() pushId) async {
+Future<void> registerPushToken() async {
   final uid = FirebaseAuth.instance.currentUser?.uid;
   if (uid == null) return;
   final messaging = FirebaseMessaging.instance;
@@ -31,15 +30,10 @@ Future<void> registerPushToken(Future<String?> Function() pushId) async {
       debugPrint('BrainBuddy push: could not save address: $e');
     }
   });
+  // register() reports the address on onRegistered every time, also when the phone was registered before
+  // (after signing out and in again). Save only what it reports: on phones with an older Google Play services
+  // it's a classic push token, not the installation id.
   await messaging.register();
-  // onRegistered only fires when the phone first registers or its address changes. After signing out (which
-  // removes the saved address) and back in, it stays quiet: read the address and save it again ourselves.
-  final id = await pushId();
-  final u = FirebaseAuth.instance.currentUser?.uid;
-  if (id != null && id.isNotEmpty && u != null) {
-    await _save(u, id);
-    debugPrint('BrainBuddy push: address saved');
-  }
 }
 
 StreamSubscription<String>? _registrations;

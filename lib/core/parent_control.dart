@@ -64,12 +64,12 @@ String pausedUntilText(int untilMs, {String? parent, DateTime? now}) {
 }
 
 /// A pairing code: the child's phone shows it, a parent's phone claims it, the child approves.
-/// Stored at pairCodes/{code}.
+/// Stored at pairCodes/{code}. It works for [kPairCodeMinutes] by the server's clock (the rules check it), so a
+/// phone whose clock is wrong can still pair.
 class PairCode {
   final String code;
   final String childUid;
   final String childName;
-  final DateTime expiresAt;
   final String? parentUid;
   final String? parentName;
 
@@ -80,7 +80,6 @@ class PairCode {
     required this.code,
     required this.childUid,
     required this.childName,
-    required this.expiresAt,
     this.parentUid,
     this.parentName,
     this.status,
@@ -92,14 +91,11 @@ class PairCode {
       code: d.id,
       childUid: m['childUid'] as String,
       childName: m['childName'] as String? ?? 'Child',
-      expiresAt: (m['expiresAt'] as Timestamp).toDate(),
       parentUid: m['parentUid'] as String?,
       parentName: m['parentName'] as String?,
       status: m['status'] as String?,
     );
   }
-
-  bool get expired => DateTime.now().isAfter(expiresAt);
 }
 
 /// A phone managed by a parent. Stored at links/{childUid}: the parent writes [config] and [deviceName],
@@ -376,7 +372,8 @@ class ParentControlRepo {
         await _codes.doc(code).set({
           'childUid': _uid,
           'childName': name,
-          'expiresAt': Timestamp.fromDate(DateTime.now().add(const Duration(minutes: kPairCodeMinutes))),
+          // The server's time: the code's 10 minutes are counted from it, whatever this phone's clock says.
+          'createdAt': FieldValue.serverTimestamp(),
         });
         return code;
       } on FirebaseException catch (e) {
@@ -449,14 +446,23 @@ class ParentControlRepo {
     if (!d.exists) throw const ParentControlException('No phone is showing this code. Check the number and try again.');
     final c = PairCode.fromDoc(d);
     if (c.childUid == _uid) throw const ParentControlException("That's this phone's own code.");
-    if (c.expired) throw const ParentControlException('This code has expired. Make a new one on the other phone.');
     if (c.parentUid != null) throw const ParentControlException('This code was already used. Make a new one on the other phone.');
     return c;
   }
 
   /// The parent asks to manage the phone; the child's phone then asks for approval.
-  Future<void> claim(PairCode c) async =>
-      _codes.doc(c.code).update({'parentUid': _uid, 'parentName': await myName()});
+  /// Refused by the server once the code is older than [kPairCodeMinutes] (or was just used by someone else).
+  Future<void> claim(PairCode c) async {
+    final name = await myName();
+    try {
+      await _codes.doc(c.code).update({'parentUid': _uid, 'parentName': name});
+    } on FirebaseException catch (e) {
+      if (e.code == 'permission-denied') {
+        throw const ParentControlException('This code has expired. Make a new one on the other phone.');
+      }
+      throw ParentControlException(problemText(e));
+    }
+  }
 
   Stream<List<LinkedDevice>> myDevices() {
     final u = auth.currentUser;
