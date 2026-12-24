@@ -123,7 +123,18 @@ String signInErrorMessage(Object e) {
   if (e is SquadException) return e.message;
   if (e is GoogleSignInException && e.code == GoogleSignInExceptionCode.canceled) return 'Sign-in cancelled.';
   if (e is FirebaseAuthException && e.code == 'network-request-failed') return 'No internet connection. Please try again.';
-  return 'Sign-in didn\'t work. Please try again.';
+  // Google's sign-in is checked against the real time: a phone whose clock is off gets refused.
+  if (e is FirebaseAuthException && (e.code == 'invalid-credential' || e.code == 'user-token-expired')) {
+    return "Sign-in didn't work. Check that this phone's date and time are set automatically, then try again. "
+        '(${e.code})';
+  }
+  // The reason in brackets, so a problem that keeps happening can be told apart.
+  final reason = switch (e) {
+    GoogleSignInException(:final code) => 'Google: ${code.name}',
+    FirebaseAuthException(:final code) => code,
+    _ => e.runtimeType.toString(),
+  };
+  return "Sign-in didn't work. Please try again. ($reason)";
 }
 
 /// Sign-in and Squads, backed by Firebase Auth and Firestore.
