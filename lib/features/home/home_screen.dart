@@ -353,8 +353,16 @@ class _AlertBanner extends StatelessWidget {
         color: BB.coral.withValues(alpha: 0.12),
         onTap: () => context.push('/parent/device/${device.childUid}'),
         child: Row(children: [
-          const Text('⚠️', style: TextStyle(fontSize: 22)),
-          const SizedBox(width: 10),
+          // One new alert: a small red dot. More: a red "+n" badge.
+          if (n <= 1)
+            const CircleAvatar(radius: 5, backgroundColor: BB.coral)
+          else
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+              decoration: BoxDecoration(color: BB.coral, borderRadius: BorderRadius.circular(10)),
+              child: Text('+$n', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800)),
+            ),
+          const SizedBox(width: 12),
           Expanded(
             child: Text('$n new alert${n == 1 ? '' : 's'} from ${device.deviceName}',
                 style: const TextStyle(fontWeight: FontWeight.w800)),
