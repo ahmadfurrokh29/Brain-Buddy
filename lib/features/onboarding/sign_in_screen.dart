@@ -1,3 +1,4 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/badges.dart';
 import '../../core/models.dart';
+import '../../core/nudges.dart';
 import '../../core/providers.dart';
 import '../../core/squads.dart';
 import '../../theme/app_theme.dart';
@@ -36,11 +38,14 @@ Future<int?> signInWithGoogleFlow(BuildContext context, WidgetRef ref) async {
     if (context.mounted) showSnack(context, "Couldn't sign in on this phone. Check your internet and try again.");
   }
   if (!take.ok) {
-    await repo.signOut();
+    // Not repo.signOut(): that would free the account and remove the push address of the phone that has it.
+    await repo.abandonSignIn();
     // A parent's settings may have arrived while deciding: this phone isn't the account's phone.
     await ref.read(bridgeProvider).applyManaged(null);
     return null;
   }
+  // Only now is this the account's phone: nudges and alerts come here from now on.
+  registerPushToken().catchError((Object e) => debugPrint('BrainBuddy push: could not register: $e'));
   var days = 0;
   try {
     days = await repo.restoreAfterSignIn();
@@ -73,11 +78,35 @@ class SignInScreen extends ConsumerStatefulWidget {
 class _SignInScreenState extends ConsumerState<SignInScreen> {
   bool _busy = false;
 
+  /// This phone holds the signed-in account. A Google sign-in alone isn't enough: until the account has moved
+  /// here (a managed child's parent allowed it, or the other phone was told), there's nothing to continue with.
+  bool _held = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkHalfSignedIn();
+  }
+
+  /// A sign-in that never finished (Brain Bean was closed while asking to move the account): back out of it,
+  /// so the only way on is signing in again, which asks again.
+  Future<void> _checkHalfSignedIn() async {
+    if (ref.read(authUserProvider).value == null && FirebaseAuth.instance.currentUser == null) return;
+    final held = (await ref.read(bridgeProvider).deviceInfo()).held;
+    if (!mounted || _busy) return;
+    if (held) return setState(() => _held = true);
+    await ref.read(squadsRepoProvider).abandonSignIn();
+    ref.invalidate(authUserProvider);
+  }
+
   Future<void> _signIn() async {
     setState(() => _busy = true);
     final days = await signInWithGoogleFlow(context, ref);
     if (!mounted) return;
-    setState(() => _busy = false);
+    setState(() {
+      _busy = false;
+      _held = days != null;
+    });
     if (days != null) _next(restored: days > 0);
   }
 
@@ -137,7 +166,9 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
         child: Padding(
           padding: const EdgeInsets.fromLTRB(24, 8, 24, 12),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            if (user != null) ...[
+            // While signing in (and asking to move the account) Google already says "signed in": Continue only
+            // appears once the account is this phone's.
+            if (user != null && _held && !_busy) ...[
               Text('Signed in as ${user.email ?? 'your Google account'}',
                   style: TextStyle(color: context.muted), textAlign: TextAlign.center),
               const SizedBox(height: 8),

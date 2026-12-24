@@ -128,6 +128,9 @@ object SessionGuard {
         }
     }
 
+    /** Signs this phone out of an account it never held (see NativeBridge "handOverNow"). */
+    fun leaveWithoutSaving(context: Context, newPhone: String) = signOutHere(context, newPhone)
+
     private fun signOutHere(context: Context, newPhone: String) {
         prefs(context).edit().putBoolean("held", false).putString("signedOutBy", newPhone).apply()
         Db.get(context).clearAll()

@@ -94,9 +94,15 @@ class NativeBridge(private val activity: Activity, messenger: BinaryMessenger) {
         // This phone never held the account and another phone does: leave, saving what this phone has first.
         "handOverNow" -> {
             val uid = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid
-            if (uid != null) {
-                SessionGuard.setHeld(activity, true) // so its data may be saved on the way out
-                SessionGuard.handOver(activity, uid, call.argument<String>("newPhone") ?: "another phone")
+            val newPhone = call.argument<String>("newPhone") ?: "another phone"
+            if (uid != null && config.lastBackupUid == uid) {
+                // It used this account before phones were tracked: save its data on the way out.
+                SessionGuard.setHeld(activity, true)
+                SessionGuard.handOver(activity, uid, newPhone)
+            } else if (uid != null) {
+                // It never had the account (a sign-in that wasn't finished, e.g. still waiting for a parent to
+                // allow it): just leave. Its data isn't the account's, and the other phone isn't told anything.
+                SessionGuard.leaveWithoutSaving(activity, newPhone)
             }
             true
         }

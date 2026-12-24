@@ -101,7 +101,9 @@ class _BrainBuddyAppState extends ConsumerState<BrainBuddyApp> {
     ref.listenManual(authUserProvider, (prev, next) {
       if (next.value != null && prev?.value?.uid != next.value!.uid) {
         ref.read(squadsRepoProvider).refreshSync().catchError((_) {});
-        registerPushToken().catchError((Object e) => debugPrint('BrainBuddy push: could not register: $e'));
+        // Only the account's phone: a phone still asking to take the account over mustn't take its pushes too.
+        // (Signing in registers it once the account has moved here.)
+        _registerPushIfHeld();
       }
     }, fireImmediately: true);
     // A nudge or parent alert while Brain Bean is open: Android only shows pushes automatically in the background.
@@ -135,6 +137,14 @@ class _BrainBuddyAppState extends ConsumerState<BrainBuddyApp> {
     // A tapped notification: opens its page (a parent alert opens that child's phone).
     FirebaseMessaging.onMessageOpenedApp.listen((m) => _openPushRoute(pushRoute(m)));
     FirebaseMessaging.instance.getInitialMessage().then((m) => _openPushRoute(pushRoute(m))).catchError((_) {});
+  }
+
+  Future<void> _registerPushIfHeld() async {
+    try {
+      if ((await ref.read(bridgeProvider).deviceInfo()).held) await registerPushToken();
+    } catch (e) {
+      debugPrint('BrainBuddy push: could not register: $e');
+    }
   }
 
   void _openPushRoute(String? route) {

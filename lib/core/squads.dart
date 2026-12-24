@@ -139,11 +139,16 @@ class SquadsRepo {
 
   static bool _googleReady = false;
 
+  /// Set while Brain Bean signs out on purpose (Sign out, Delete account, backing out of a sign-in): that flow
+  /// takes the user to the sign-in page itself, once it has finished clearing the phone.
+  static bool leavingOnPurpose = false;
+
   User? get user => auth.currentUser;
 
   /// Google is the only way to sign in. Signing in is optional: the app works fully without it, and it
   /// is needed only for Squads and cloud backup.
   Future<void> signInWithGoogle() async {
+    leavingOnPurpose = false;
     final idToken = await _googleIdToken();
     await auth.signInWithCredential(GoogleAuthProvider.credential(idToken: idToken));
   }
@@ -300,9 +305,22 @@ class SquadsRepo {
   }
 
   Future<void> signOut() async {
+    leavingOnPurpose = true;
     final uid = user?.uid;
     if (uid != null) await forgetPushToken(uid);
     await releaseSession();
+    await bridge.setConfigRaw({'squadIds': <String>[]});
+    await auth.signOut();
+    try {
+      await GoogleSignIn.instance.signOut();
+    } catch (_) {}
+  }
+
+  /// Backs out of a sign-in this phone never finished (the move was cancelled, refused or abandoned). The
+  /// account still belongs to its other phone, so that phone's push address and session are left alone.
+  Future<void> abandonSignIn() async {
+    leavingOnPurpose = true;
+    await bridge.setSessionHeld(false);
     await bridge.setConfigRaw({'squadIds': <String>[]});
     await auth.signOut();
     try {
@@ -366,6 +384,7 @@ class SquadsRepo {
   /// lets an app delete a login that signed in minutes ago, which would mean signing in again):
   /// it leaves every squad, deletes the nickname, cloud backup, push address and nudge notes, then the login.
   Future<void> deleteAccount() async {
+    leavingOnPurpose = true;
     await releaseSession();
     final idToken = await user!.getIdToken();
     final client = HttpClient();

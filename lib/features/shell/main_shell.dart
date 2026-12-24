@@ -30,11 +30,16 @@ class _MainShellState extends ConsumerState<MainShell> with SingleTickerProvider
     ref.listenManual(myLinkProvider, (_, next) {
       if (next.hasValue) _syncLink(next.value);
     }, fireImmediately: true);
-    // Another phone took the account while the app was open: this phone has saved and signed out.
+    // Signed out while the app was open. Another phone took the account (this phone has saved and signed out),
+    // or anything else: Brain Bean is never used signed out, so it goes back to signing in either way.
     ref.listenManual(authUserProvider, (prev, next) async {
       if (prev?.value == null || !next.hasValue || next.value != null) return;
       final movedTo = await ref.read(bridgeProvider).takeSignedOutBy();
-      if (movedTo == null || !mounted) return;
+      if (!mounted) return;
+      if (movedTo == null) {
+        if (!SquadsRepo.leavingOnPurpose) context.go('/setup/sign-in');
+        return;
+      }
       clearAppAfterLeaving(ref);
       context.go(movedToRoute(movedTo));
     });
