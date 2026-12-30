@@ -120,11 +120,8 @@ class GameStore {
   }
 
   /// Sign-out and account deletion clear the phone.
-  static Future<void> clear(SharedPreferences prefs) async {
-    for (final k in keys) {
-      await prefs.remove(k);
-    }
-  }
+  /// Every key goes in the same instant (the phone's copy changes at once; saving to disk follows).
+  static Future<void> clear(SharedPreferences prefs) => Future.wait([for (final k in keys) prefs.remove(k)]);
 }
 
 class GameStatsNotifier extends Notifier<GameStats> {

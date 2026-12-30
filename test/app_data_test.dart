@@ -77,4 +77,19 @@ void main() {
     expect((back['seen'] as List).toSet(), {'day_one', 'game_first'});
     expect(back['init'], isTrue);
   });
+
+  test('clearing badges removes every key at once, so nothing reads as new in between', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    BadgeStore(prefs).record({'day_one', 'game_first'});
+    expect(BadgeStore(prefs).seen, {'day_one', 'game_first'});
+    // Not awaited: the badges can be worked out again straight away.
+    final cleared = BadgeStore.clear(prefs);
+    expect(BadgeStore(prefs).earned, isEmpty);
+    expect(BadgeStore(prefs).seen, isEmpty);
+    // The first record after clearing counts as a fresh start: everything already earned is seen.
+    BadgeStore(prefs).record({'game_first'});
+    expect(BadgeStore(prefs).seen, {'game_first'});
+    await cleared;
+  });
 }

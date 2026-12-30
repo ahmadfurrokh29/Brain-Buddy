@@ -144,9 +144,19 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
                 padding: const EdgeInsets.fromLTRB(8, 20, 16, 8),
                 child: SizedBox(
                   height: 200,
-                  child: isDay
-                      ? _HourChart(day: all.single)
-                      : _DaysChart(days: all, today: today, budget: budget, month: period.range == _Range.month),
+                  // Day, week and month have different numbers of bars, so the chart can't morph from one to
+                  // the other: the old one fades out and the new one's bars grow up from the floor.
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 300),
+                    switchInCurve: Curves.easeOut,
+                    switchOutCurve: Curves.easeIn,
+                    child: _GrowIn(
+                      key: ValueKey((period.range, all.length)),
+                      builder: (grow) => isDay
+                          ? _HourChart(day: all.single, grow: grow)
+                          : _DaysChart(days: all, today: today, budget: budget, month: period.range == _Range.month, grow: grow),
+                    ),
+                  ),
                 ),
               ),
               if (!isDay) ...[
@@ -269,12 +279,42 @@ Map<String, int> _watchedByApp(List<DaySummary> days) {
   return totals;
 }
 
+/// Builds a chart with its bars at 0 first, then at full height, so the chart animates them growing.
+class _GrowIn extends StatefulWidget {
+  final Widget Function(double grow) builder;
+  const _GrowIn({super.key, required this.builder});
+
+  @override
+  State<_GrowIn> createState() => _GrowInState();
+}
+
+class _GrowInState extends State<_GrowIn> {
+  double _grow = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() => _grow = 1);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(_grow);
+}
+
+/// How the bars move to new heights (growing in, or the next week or day).
+const _barsMove = Duration(milliseconds: 450);
+
 class _DaysChart extends StatelessWidget {
   final List<DaySummary> days;
   final DateTime today;
   final int budget;
   final bool month;
-  const _DaysChart({required this.days, required this.today, required this.budget, required this.month});
+
+  /// 0 → 1 while the bars grow in.
+  final double grow;
+  const _DaysChart({required this.days, required this.today, required this.budget, required this.month, this.grow = 1});
 
   @override
   Widget build(BuildContext context) {
@@ -287,6 +327,8 @@ class _DaysChart extends StatelessWidget {
     return Stack(
       children: [
         BarChart(
+          duration: _barsMove,
+          curve: Curves.easeOutCubic,
           BarChartData(
             maxY: axis.max,
             gridData: FlGridData(
@@ -366,7 +408,7 @@ class _DaysChart extends StatelessWidget {
                   x: i,
                   barRods: [
                     BarChartRodData(
-                      toY: days[i].watched.toDouble(),
+                      toY: days[i].watched * grow,
                       width: month ? 6 : 18,
                       color: days[i].watched > budget ? BB.coral : BB.mint,
                       borderRadius: BorderRadius.circular(6),
@@ -392,12 +434,17 @@ class _DaysChart extends StatelessWidget {
 
 class _HourChart extends StatelessWidget {
   final DaySummary day;
-  const _HourChart({required this.day});
+
+  /// 0 → 1 while the bars grow in.
+  final double grow;
+  const _HourChart({required this.day, this.grow = 1});
 
   @override
   Widget build(BuildContext context) {
     final axis = _Axis.of(day.hours.fold(0, (a, b) => a > b ? a : b));
     return BarChart(
+      duration: _barsMove,
+      curve: Curves.easeOutCubic,
       BarChartData(
         maxY: axis.max,
         gridData: FlGridData(
@@ -411,7 +458,7 @@ class _HourChart extends StatelessWidget {
             fitInsideVertically: true,
             fitInsideHorizontally: true,
             getTooltipItem: (group, _, rod, _) => BarTooltipItem(
-              '${rod.toY.round()} reels\n${_hourName(group.x)} – ${_hourName(group.x + 1)}',
+              '${day.hours[group.x]} reels\n${_hourName(group.x)} – ${_hourName(group.x + 1)}',
               const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
             ),
           ),
@@ -440,7 +487,7 @@ class _HourChart extends StatelessWidget {
           for (var h = 0; h < 24; h++)
             BarChartGroupData(
               x: h,
-              barRods: [BarChartRodData(toY: day.hours[h].toDouble(), width: 7, color: BB.mint, borderRadius: BorderRadius.circular(4))],
+              barRods: [BarChartRodData(toY: day.hours[h] * grow, width: 7, color: BB.mint, borderRadius: BorderRadius.circular(4))],
             ),
         ],
       ),

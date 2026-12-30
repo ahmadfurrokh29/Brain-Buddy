@@ -100,9 +100,9 @@ class _BannerPainter extends CustomPainter {
       Paint()..color = const Color(0xFFA9E2C7),
     );
     const s = 0.7;
-    drawReelCard(c, x: w * 0.2, y: h * 0.32, w: 46 * s, h: 66 * s, phase: 0.4, theme: ReelTheme.all[1], tempting: false, s: s);
-    drawReelCard(c, x: w * 0.78, y: h * 0.42, w: 46 * s, h: 66 * s, phase: 2.1, theme: ReelTheme.all[0], tempting: true, s: s);
-    drawReelCard(c, x: w * 0.36, y: h * 0.1, w: 46 * s, h: 66 * s, phase: 1.3, theme: ReelTheme.all[2], tempting: false, s: s);
+    drawReelCard(c, x: w * 0.2, y: h * 0.32, w: 46 * s, h: 66 * s, phase: 0.4, theme: ReelTheme.all[1], tempt: 0, s: s);
+    drawReelCard(c, x: w * 0.78, y: h * 0.42, w: 46 * s, h: 66 * s, phase: 2.1, theme: ReelTheme.all[0], tempt: 1, s: s);
+    drawReelCard(c, x: w * 0.36, y: h * 0.1, w: 46 * s, h: 66 * s, phase: 1.3, theme: ReelTheme.all[2], tempt: 0, s: s);
     drawHealthyItem(c, ItemKind.drop, w * 0.62, h * 0.24, 30, 0.6);
     drawHealthyItem(c, ItemKind.sun, w * 0.92, h * 0.16, 26, 2.0);
     drawBrain(c, w * 0.5, h - 34, 26, 0, tilt: -0.06);

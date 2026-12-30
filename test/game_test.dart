@@ -52,6 +52,29 @@ void main() {
     expect(world.screen, GameScreenState.over);
   });
 
+  test('when the feed surges, a falling reel eases into the tempting look instead of jumping', () {
+    final world = GameWorld(_Events(), random: math.Random(3))..resize(const Size(390, 720));
+    world.start();
+    world.survivalTime = 19.99;
+    final reel = FallingItem(kind: ItemKind.reel, x: 200, y: 100, w: 46, h: 66, vy: 150, phase: 1, wobbleAmp: 4, wobbleFreq: 2.4);
+    world.items.add(reel);
+    // A new reel's first frame puts it on its wobble path.
+    world.survivalTime -= 1 / 60;
+    world.step(1 / 60);
+    expect(reel.tempt, 0);
+    var x = reel.x;
+    for (var i = 0; i < 60; i++) {
+      world.step(1 / 60);
+      // Never more than a small sideways step per frame (the old switch jumped up to 15 px at once).
+      expect((reel.x - x).abs(), lessThan(2.5));
+      x = reel.x;
+    }
+    expect(reel.tempting, isTrue);
+    expect(reel.tempt, 1);
+    expect(reel.wobbleAmp, 15);
+    expect(reel.wobbleFreq, 4.8);
+  });
+
   test('relative drag moves the brain by the finger distance, inside the walls', () {
     final world = GameWorld(_Events())..resize(const Size(390, 720));
     world.start();

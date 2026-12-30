@@ -45,9 +45,8 @@ class GameAudio {
 
   Future<void> _source() async {
     try {
-      await _music.stop();
-      await _music.setVolume(0.45);
-      await _music.play(AssetSource('$_dir${_rush ? 'music_rush' : 'music'}.wav'));
+      // Straight to the new loop (play replaces the old one): stopping first left a gap in the music.
+      await _music.play(AssetSource('$_dir${_rush ? 'music_rush' : 'music'}.wav'), volume: 0.45);
     } catch (e) {
       debugPrint('BrainBuddy game music: $e');
     }

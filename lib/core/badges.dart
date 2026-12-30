@@ -139,11 +139,10 @@ class BadgeStore {
     if (m['init'] == true) await prefs.setBool(_initKey, true);
   }
 
-  static Future<void> clear(SharedPreferences prefs) async {
-    await prefs.remove(_earnedKey);
-    await prefs.remove(_seenKey);
-    await prefs.remove(_initKey);
-  }
+  /// All three keys go in the same instant. Removed one after another, the badges could be worked out
+  /// in between with "seen" gone but "init" still set, and every earned badge popped up again as new.
+  static Future<void> clear(SharedPreferences prefs) =>
+      Future.wait([prefs.remove(_earnedKey), prefs.remove(_seenKey), prefs.remove(_initKey)]);
 }
 
 class BadgeState {

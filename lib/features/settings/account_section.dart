@@ -16,8 +16,11 @@ import '../squads/squads_screen.dart' show ProfileForm;
 /// The app's own data goes with the account when this phone signs out (the native side clears the rest).
 void clearAppAfterLeaving(WidgetRef ref) {
   ref.read(onboardingDoneProvider.notifier).reset();
+  // Game records before badges, and both at once: badges worked out from the old game records would
+  // otherwise come back as new ones and pop up over the sign-in page.
+  GameStore.clear(ref.read(prefsProvider));
+  ref.invalidate(gameStatsProvider);
   BadgeStore.clear(ref.read(prefsProvider));
-  GameStore.clear(ref.read(prefsProvider)).then((_) => ref.invalidate(gameStatsProvider));
   ref.read(prefsProvider).remove(kImportedAtKey);
   refreshAll(ref);
 }

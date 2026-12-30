@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:confetti/confetti.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -92,12 +93,18 @@ class _BadgesRowState extends ConsumerState<BadgesRow> {
 
   void _celebrate(List<String> unseen) {
     if (unseen.isEmpty || GameScreen.isOpen.value) return;
+    // Signing out: Home is still on screen for a moment while the phone is cleared. Nothing to celebrate.
+    if (FirebaseAuth.instance.currentUser == null) return;
     celebrateBadges(context, ref, unseen);
   }
 
   @override
   Widget build(BuildContext context) {
-    ref.listen(badgesProvider, (_, next) => _celebrate(next.value?.unseen ?? const []));
+    // While the badges are being worked out again, the old list (with badges just celebrated) is still
+    // attached: only a finished list counts.
+    ref.listen(badgesProvider, (_, next) {
+      if (!next.isLoading) _celebrate(next.value?.unseen ?? const []);
+    });
     final state = ref.watch(badgesProvider).value;
     if (state == null) return const SizedBox.shrink();
     final order = [...kBadges.where((b) => state.earned.containsKey(b.id)), ...kBadges.where((b) => !state.earned.containsKey(b.id))];
@@ -251,6 +258,11 @@ bool _celebrating = false;
 /// The pop-up for new badges: confetti from the top, the badge bouncing in, and a happy vibration.
 /// Marks them as seen first, so they are celebrated only once.
 Future<void> celebrateBadges(BuildContext context, WidgetRef ref, List<String> ids, {bool replay = false}) async {
+  if (!replay) {
+    // A list worked out before the last celebration can still hold badges celebrated since.
+    final seen = BadgeStore(ref.read(prefsProvider)).seen;
+    ids = [for (final id in ids) if (!seen.contains(id)) id];
+  }
   if (_celebrating || ids.isEmpty) return;
   _celebrating = true;
   if (!replay) BadgeStore(ref.read(prefsProvider)).markSeen(ids);

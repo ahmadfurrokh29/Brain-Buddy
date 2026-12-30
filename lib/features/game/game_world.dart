@@ -14,6 +14,13 @@ class FallingItem {
   double vy, phase, wobbleAmp, wobbleFreq;
   final ReelTheme theme;
   bool tempting;
+
+  /// How far into its tempting look a reel is, 0 → 1. A reel already falling when the feed surges eases
+  /// into the wobble, tilt and glow instead of jumping into them in one frame.
+  double tempt;
+
+  /// The calm wobble it was spawned with, the starting point of that easing.
+  final double calmAmp, calmFreq;
   FallingItem({
     required this.kind,
     required this.x,
@@ -26,7 +33,10 @@ class FallingItem {
     required this.wobbleFreq,
     this.theme = const ReelTheme(Color(0xFFFF8FAB), Color(0xFFFFB8CA), Color(0xFFFF4D7D)),
     this.tempting = false,
-  }) : baseX = x;
+  }) : baseX = x,
+       tempt = tempting ? 1 : 0,
+       calmAmp = wobbleAmp,
+       calmFreq = wobbleFreq;
 
   bool get isReel => kind == ItemKind.reel;
 }
@@ -112,6 +122,9 @@ class GameWorld {
   double _rand(double lo, double hi) => lo + _rng.nextDouble() * (hi - lo);
   T _pick<T>(List<T> list) => list[_rng.nextInt(list.length)];
   static double _lerp(double a, double b, double t) => a + (b - a) * t;
+
+  /// Seconds a falling reel takes to ease into its tempting look.
+  static const _temptIn = 0.8;
 
   void resize(Size size) {
     final first = clouds.isEmpty;
@@ -257,7 +270,9 @@ class GameWorld {
     survivalTime += dt;
     if (before < 90 && survivalTime >= 90) reelsBy90 = reelsEaten;
     final high = highIntensity;
-    _setRush(high);
+    // Once the rush starts it lasts the run: dropping back under the tiredness line for a moment
+    // would switch the music back and forth.
+    if (high) _setRush(true);
 
     final ramp = GameRules.ramp(survivalTime);
     final surge = GameRules.surge(survivalTime);
@@ -278,12 +293,14 @@ class GameWorld {
     for (var i = items.length - 1; i >= 0; i--) {
       final it = items[i];
       it.y += it.vy * dt;
-      it.phase += it.wobbleFreq * dt;
-      if (it.isReel && high) {
-        it.tempting = true;
-        it.wobbleAmp = math.max(it.wobbleAmp, 15 * s);
-        it.wobbleFreq = math.max(it.wobbleFreq, 4.8);
+      if (it.isReel && high) it.tempting = true;
+      if (it.tempting && it.tempt < 1) {
+        it.tempt = math.min(1, it.tempt + dt / _temptIn);
+        final e = it.tempt * it.tempt * (3 - 2 * it.tempt);
+        it.wobbleAmp = _lerp(it.calmAmp, math.max(it.calmAmp, 15 * s), e);
+        it.wobbleFreq = _lerp(it.calmFreq, math.max(it.calmFreq, 4.8), e);
       }
+      it.phase += it.wobbleFreq * dt;
       it.x = (it.baseX + math.sin(it.phase) * it.wobbleAmp).clamp(it.w * 0.55, w - it.w * 0.55);
 
       final hitX = it.isReel ? r * 0.72 + it.w * 0.36 : r * 0.92 + it.w * 0.48;

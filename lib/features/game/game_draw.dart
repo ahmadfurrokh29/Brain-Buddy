@@ -234,21 +234,22 @@ void drawHeart(Canvas c, double x, double y, double size, Color fill, [Color? st
   if (stroke != null) c.drawPath(p, _stroke(stroke, math.max(1, size * 0.2)));
 }
 
-void drawReelCard(Canvas c, {required double x, required double y, required double w, required double h, required double phase, required ReelTheme theme, required bool tempting, required double s}) {
+/// [tempt] 0 is a calm reel, 1 a tempting one (tilting, pulsing, glowing); in between while it eases in.
+void drawReelCard(Canvas c, {required double x, required double y, required double w, required double h, required double phase, required ReelTheme theme, required double tempt, required double s}) {
   c.save();
   c.translate(x, y);
-  c.rotate(tempting ? math.sin(phase * 1.25) * 0.18 : math.sin(phase) * 0.06);
-  final pulse = tempting ? 1 + math.sin(phase * 2.2) * 0.06 : 1.0;
-  c.scale(pulse);
+  final calmTilt = math.sin(phase) * 0.06, temptTilt = math.sin(phase * 1.25) * 0.18;
+  c.rotate(calmTilt + (temptTilt - calmTilt) * tempt);
+  c.scale(1 + math.sin(phase * 2.2) * 0.06 * tempt);
   final hw = w / 2, hh = h / 2, rad = 11 * s;
-  if (tempting) {
+  if (tempt > 0) {
     c.drawRRect(
       _rrect(-hw - 3 * s, -hh - 3 * s, w + 6 * s, h + 6 * s, rad + 3 * s),
       Paint()
-        ..color = theme.accent.withValues(alpha: 0.75)
+        ..color = theme.accent.withValues(alpha: 0.75 * tempt)
         ..maskFilter = MaskFilter.blur(BlurStyle.normal, 9 * s),
     );
-    c.drawRRect(_rrect(-hw - 3 * s, -hh - 3 * s, w + 6 * s, h + 6 * s, rad + 3 * s), _fill(const Color(0x8CFFFFFF)));
+    c.drawRRect(_rrect(-hw - 3 * s, -hh - 3 * s, w + 6 * s, h + 6 * s, rad + 3 * s), _fill(const Color(0x8CFFFFFF).withValues(alpha: 0.55 * tempt)));
   }
   c.drawRRect(_rrect(-hw + 2 * s, -hh + 4 * s, w, h, rad), _fill(const Color(0x294A3B52)));
   final card = _rrect(-hw, -hh, w, h, rad);
@@ -366,7 +367,7 @@ class GamePainter extends CustomPainter {
     } else {
       for (final it in g.items) {
         if (it.isReel) {
-          drawReelCard(c, x: it.x, y: it.y, w: it.w, h: it.h, phase: it.phase, theme: it.theme, tempting: it.tempting, s: s);
+          drawReelCard(c, x: it.x, y: it.y, w: it.w, h: it.h, phase: it.phase, theme: it.theme, tempt: it.tempt, s: s);
         } else {
           drawHealthyItem(c, it.kind, it.x, it.y, it.w, it.phase);
         }
@@ -377,7 +378,7 @@ class GamePainter extends CustomPainter {
         c.translate(f.x, f.y);
         c.rotate(f.rot);
         c.scale(0.7 + 0.3 * a);
-        drawReelCard(c, x: 0, y: 0, w: f.w, h: f.h, phase: 0, theme: f.theme, tempting: false, s: s);
+        drawReelCard(c, x: 0, y: 0, w: f.w, h: f.h, phase: 0, theme: f.theme, tempt: 0, s: s);
         c.restore();
       }
       final b = g.brain;
@@ -458,7 +459,7 @@ class GamePainter extends CustomPainter {
     for (final (kind, fx, fy, phase) in _titleItems) {
       final x = fx * w, y = fy * h + math.sin(g.elapsed * 2.1 + phase) * 10 * s;
       if (kind == ItemKind.reel) {
-        drawReelCard(c, x: x, y: y, w: 38 * s, h: 54 * s, phase: g.elapsed + phase, theme: ReelTheme.all[0], tempting: false, s: s);
+        drawReelCard(c, x: x, y: y, w: 38 * s, h: 54 * s, phase: g.elapsed + phase, theme: ReelTheme.all[0], tempt: 0, s: s);
       } else {
         drawHealthyItem(c, kind, x, y, 40 * s, g.elapsed + phase);
       }
