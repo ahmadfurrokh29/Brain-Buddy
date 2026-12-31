@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 import 'dart:math';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -398,11 +397,12 @@ class SquadsRepo {
     leavingOnPurpose = true;
     await releaseSession();
     final idToken = await user!.getIdToken();
-    final client = HttpClient();
+    final client = workerClient();
     try {
-      final req = await client.postUrl(Uri.parse('$kNudgeWorkerUrl/delete-account'));
-      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $idToken');
-      final res = await req.close();
+      if (idToken == null) throw const SquadException('Could not delete the account. Please try again.');
+      final req = await workerPost(client, '/delete-account', idToken);
+      // Deleting everything online can take a while for a long history.
+      final res = await req.close().timeout(const Duration(seconds: 60));
       await res.drain<void>();
       if (res.statusCode != 200) throw const SquadException('Could not delete the account. Please try again.');
     } finally {

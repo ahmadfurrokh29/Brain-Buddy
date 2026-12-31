@@ -11,7 +11,7 @@ import 'package:intl/intl.dart';
 
 import 'models.dart';
 import 'native_bridge.dart';
-import 'nudges.dart' show kNudgeWorkerUrl;
+import 'nudges.dart' show kWorkerTimeout, workerClient, workerPost;
 import 'providers.dart';
 import 'squads.dart';
 
@@ -518,16 +518,14 @@ class ParentControlRepo {
   /// Asks the Worker to send the parent a notification about a saved alert. Without it the parent still
   /// sees the alert in Brain Bean.
   Future<void> _pushAlert(String alertId) async {
-    final client = HttpClient();
+    final client = workerClient();
     try {
       final idToken = await auth.currentUser?.getIdToken();
       if (idToken == null) return;
-      final req = await client.postUrl(Uri.parse('$kNudgeWorkerUrl/alert'));
-      req.headers
-        ..set(HttpHeaders.authorizationHeader, 'Bearer $idToken')
-        ..contentType = ContentType.json;
+      final req = await workerPost(client, '/alert', idToken);
+      req.headers.contentType = ContentType.json;
       req.write(jsonEncode({'alertId': alertId}));
-      await (await req.close()).drain<void>();
+      await (await req.close().timeout(kWorkerTimeout)).drain<void>().timeout(kWorkerTimeout);
     } catch (_) {
     } finally {
       client.close();

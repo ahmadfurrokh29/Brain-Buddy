@@ -19,6 +19,7 @@ import android.os.VibratorManager
 import android.provider.Settings
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationManagerCompat
+import com.brainbean.app.core.AppCheckToken
 import com.brainbean.app.core.CloudBackup
 import com.brainbean.app.core.Config
 import com.brainbean.app.core.CountBus
@@ -46,6 +47,10 @@ class NativeBridge(private val activity: Activity, messenger: BinaryMessenger) {
         SessionGuard.start(activity)
         MethodChannel(messenger, "brain_buddy/native").setMethodCallHandler { call, result ->
             // Answers once the upload has finished, so signing out never clears counts that aren't in the cloud yet.
+            if (call.method == "appCheckToken") {
+                AppCheckToken.get { result.success(it) }
+                return@setMethodCallHandler
+            }
             if (call.method == "backupAndWait") {
                 CloudBackup.backup(activity, force = true) { ok -> result.success(ok) }
                 return@setMethodCallHandler

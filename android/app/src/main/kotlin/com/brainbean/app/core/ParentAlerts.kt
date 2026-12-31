@@ -151,6 +151,7 @@ object ParentAlerts {
                     c.doOutput = true
                     c.setRequestProperty("Authorization", "Bearer $token")
                     c.setRequestProperty("Content-Type", "application/json")
+                    AppCheckToken.get()?.let { c.setRequestProperty(AppCheckToken.HEADER, it) }
                     c.outputStream.use { it.write(JSONObject().put("alertId", id).toString().toByteArray()) }
                     val code = c.responseCode
                     if (code != 200) Log.w("BrainBuddy", "Parent alert push: $code")

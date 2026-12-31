@@ -33,6 +33,7 @@ const NUDGES_PER_WINDOW = 3;
 const ALERTS_PER_WINDOW = 20;
 const WINDOW_MS = 60 * 60 * 1000;
 const JWKS_URL = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
+const APP_CHECK_JWKS_URL = 'https://firebaseappcheck.googleapis.com/v1/jwks';
 
 export default {
   async scheduled(event, env, ctx) {
@@ -41,6 +42,12 @@ export default {
 
   async fetch(request, env, ctx) {
     const path = new URL(request.url).pathname;
+    // App Check: proves the request comes from the real Brain Bean app (Play Integrity), not a script using
+    // a copied sign-in. APP_CHECK in wrangler.toml: "monitor" only logs a missing or bad token, "enforce" refuses it.
+    if (request.method === 'POST' && !(await verifyAppCheck(request.headers.get('X-Firebase-AppCheck'), env))) {
+      if (env.APP_CHECK === 'enforce') return json({ error: 'app check failed' }, 401);
+      console.log('app check: missing or invalid token on', path);
+    }
     if (request.method === 'POST' && path === '/delete-account') return deleteAccount(request, env);
     if (request.method === 'POST' && path === '/alert') return parentAlert(request, env, ctx);
     if (request.method !== 'POST' || path !== '/nudge') {
@@ -509,6 +516,38 @@ async function checkIdToken(header, projectId) {
   const key = await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
   const ok = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, b64urlBytes(s), new TextEncoder().encode(`${h}.${p}`));
   return ok ? claims.sub : null;
+}
+
+// ------------------------------------------------------------------ App Check token check
+
+let appCheckKeys = { keys: null, until: 0 };
+
+export async function verifyAppCheck(token, env) {
+  try {
+    if (!token) return false;
+    const number = env.FIREBASE_PROJECT_NUMBER;
+    const [h, p, s] = token.split('.');
+    if (!h || !p || !s) return false;
+    const head = JSON.parse(b64urlText(h));
+    const claims = JSON.parse(b64urlText(p));
+    if (head.alg !== 'RS256' || head.typ !== 'JWT') return false;
+    if (claims.iss !== `https://firebaseappcheck.googleapis.com/${number}`) return false;
+    const aud = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
+    if (!aud.includes(`projects/${number}`)) return false;
+    if (!(claims.exp > Math.floor(Date.now() / 1000))) return false;
+
+    if (!appCheckKeys.keys || Date.now() > appCheckKeys.until) {
+      const r = await fetch(APP_CHECK_JWKS_URL, { signal: AbortSignal.timeout(10_000) });
+      // Google asks for these keys to be cached no longer than 6 hours.
+      appCheckKeys = { keys: (await r.json()).keys, until: Date.now() + 6 * 60 * 60 * 1000 };
+    }
+    const jwk = appCheckKeys.keys.find((k) => k.kid === head.kid);
+    if (!jwk) return false;
+    const key = await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
+    return await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, b64urlBytes(s), new TextEncoder().encode(`${h}.${p}`));
+  } catch {
+    return false;
+  }
 }
 
 // ------------------------------------------------------------------ Google access token from the service account

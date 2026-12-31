@@ -6,6 +6,10 @@ compatibility_date = "2026-09-01"
 
 [vars]
 FIREBASE_PROJECT_ID = "brain-buddy-ed84a"
+FIREBASE_PROJECT_NUMBER = "278232562794"
+# App Check on Worker requests: "monitor" logs requests without a valid token, "enforce" refuses them.
+# Switch to "enforce" only once every phone has an app version that sends the token.
+APP_CHECK = "monitor"
 
 # Daily squad clean-up at 03:00 UTC (08:00 in Pakistan): removes members inactive for 30 days.
 [triggers]

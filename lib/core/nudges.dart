@@ -6,9 +6,35 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 
 /// Address of the nudge Worker on Cloudflare (worker/). Empty until it is deployed; the 👋 button then hides.
 const kNudgeWorkerUrl = 'https://brain-buddy-nudge.brainbuddy-app.workers.dev';
+
+/// How long a call to the Worker may take before it counts as failed.
+const kWorkerTimeout = Duration(seconds: 20);
+
+/// An HTTP client for the Worker that gives up on a connection after 15 seconds.
+HttpClient workerClient() => HttpClient()..connectionTimeout = const Duration(seconds: 15);
+
+/// Starts a POST to the Worker with the sign-in and App Check headers. App Check proves the request
+/// comes from the real Brain Bean app; without a token the Worker decides (it only logs it for now).
+Future<HttpClientRequest> workerPost(HttpClient client, String path, String idToken) async {
+  final req = await client.postUrl(Uri.parse('$kNudgeWorkerUrl$path'));
+  req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $idToken');
+  final appCheck = await _appCheckToken();
+  if (appCheck != null) req.headers.set('X-Firebase-AppCheck', appCheck);
+  return req;
+}
+
+Future<String?> _appCheckToken() async {
+  try {
+    return await const MethodChannel('brain_buddy/native').invokeMethod<String>('appCheckToken').timeout(const Duration(seconds: 10));
+  } catch (e) {
+    debugPrint('BrainBuddy App Check token: $e');
+    return null;
+  }
+}
 
 bool get nudgesAvailable => kNudgeWorkerUrl.isNotEmpty;
 
@@ -66,15 +92,13 @@ enum NudgeResult { sent, tooSoon, friendHasNoNotifications, failed }
 Future<(NudgeResult, int)> sendNudge(String squadId, String toUid) async {
   final idToken = await FirebaseAuth.instance.currentUser?.getIdToken();
   if (idToken == null || !nudgesAvailable) return (NudgeResult.failed, 0);
-  final client = HttpClient();
+  final client = workerClient();
   try {
-    final req = await client.postUrl(Uri.parse('$kNudgeWorkerUrl/nudge'));
-    req.headers
-      ..set(HttpHeaders.authorizationHeader, 'Bearer $idToken')
-      ..contentType = ContentType.json;
+    final req = await workerPost(client, '/nudge', idToken);
+    req.headers.contentType = ContentType.json;
     req.write(jsonEncode({'squadId': squadId, 'toUid': toUid}));
-    final res = await req.close();
-    final body = jsonDecode(await res.transform(utf8.decoder).join()) as Map<String, dynamic>;
+    final res = await req.close().timeout(kWorkerTimeout);
+    final body = jsonDecode(await res.transform(utf8.decoder).join().timeout(kWorkerTimeout)) as Map<String, dynamic>;
     return switch (res.statusCode) {
       200 => (NudgeResult.sent, 0),
       429 => (NudgeResult.tooSoon, (body['retryInMinutes'] as num?)?.toInt() ?? 0),
