@@ -109,7 +109,6 @@ class _SettingsBody extends ConsumerWidget {
             value: c.autoHideCounter,
             onChanged: c.floatingCounter ? (v) => cfg.set({'autoHideCounter': v}) : null,
             title: const Text('Auto-hide counter'),
-            subtitle: const Text('Fades away 3 seconds after each reel'),
           ),
           SwitchListTile(
             secondary: const Icon(Icons.psychology_alt_outlined),
@@ -135,7 +134,6 @@ class _SettingsBody extends ConsumerWidget {
             value: ref.watch(vibrationProvider),
             onChanged: (v) => ref.read(vibrationProvider.notifier).set(v),
             title: const Text('Vibration'),
-            subtitle: const Text('Small taps on buttons, badges and limits'),
           ),
         ]),
         const AccountSection(),
@@ -175,8 +173,7 @@ class _SettingsBody extends ConsumerWidget {
           const _CrashReportsTile(),
           ListTile(
             leading: const Icon(Icons.table_view_rounded),
-            title: const Text('Export to spreadsheet (CSV)'),
-            subtitle: const Text('Every counted reel: day, time, app'),
+            title: const Text('Export to CSV'),
             trailing: const ProTag(),
             onTap: () => _exportCsv(context, ref),
           ),

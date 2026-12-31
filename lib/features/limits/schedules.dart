@@ -30,9 +30,6 @@ class SchedulesSection extends ConsumerWidget {
     final cfg = ref.read(limitsEditorProvider);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       SectionTitle('Schedules', trailing: const ProTag()),
-      Text('Reels are blocked automatically at these times, like a Hard lock.',
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(color: context.muted)),
-      const SizedBox(height: 10),
       for (final s in c.schedules)
         Padding(
           padding: const EdgeInsets.only(bottom: 10),

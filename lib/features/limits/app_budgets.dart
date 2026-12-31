@@ -30,9 +30,6 @@ class AppBudgetsSection extends ConsumerWidget {
 
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       const SectionTitle('Per-app budgets', trailing: ProTag()),
-      Text('Give an app its own limit. When it runs out, only that app\'s reels are locked.',
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(color: context.muted)),
-      const SizedBox(height: 10),
       BBCard(
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: Column(children: [
