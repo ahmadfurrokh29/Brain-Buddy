@@ -83,8 +83,6 @@ class LimitsBody extends ConsumerWidget {
             ],
           ]),
         ),
-        const SizedBox(height: 12),
-        HourlyLimitCard(c: c),
         const SectionTitle('Lock style'),
         _LockCard(
           title: 'Gentle',
@@ -118,6 +116,8 @@ class LimitsBody extends ConsumerWidget {
         ),
         SchedulesSection(c: c),
         AppBudgetsSection(c: c),
+        const SizedBox(height: 12),
+        HourlyLimitCard(c: c),
         const SizedBox(height: 20),
         EarnReelsCard(c: c, showSettings: true),
         const SectionTitle('Before you scroll'),
