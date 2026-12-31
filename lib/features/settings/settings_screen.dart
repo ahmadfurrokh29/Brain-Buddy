@@ -13,6 +13,7 @@ import '../../core/parent_control.dart' show unreadAlertDevicesProvider;
 import '../../core/providers.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
+import '../../widgets/skeleton.dart';
 import '../home/home_screen.dart' show showPauseSheet;
 import '../limits/limits_screen.dart' show ManagedBanner;
 import 'account_section.dart';
@@ -27,7 +28,7 @@ class SettingsScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
       body: config.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
+        loading: () => const SkeletonList(count: 5, cardHeight: 72, avatars: false),
         error: (e, _) => Center(child: Text('$e')),
         data: (c) => _SettingsBody(c: c),
       ),

@@ -6,6 +6,7 @@ import '../../core/parent_control.dart';
 import '../../core/providers.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
+import '../../widgets/skeleton.dart';
 
 /// Settings → Parent control. On a parent's phone: the phones it manages and "Add a phone". On a child's
 /// phone: "Let a parent manage this phone", or who manages it.
@@ -33,7 +34,7 @@ class ParentControlScreen extends ConsumerWidget {
             ),
             const SectionTitle('Phones you manage', trailing: ProTag()),
             devices.when(
-              loading: () => const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator())),
+              loading: () => const Shimmer(child: Column(children: [SkeletonCard(leading: Bone.circle(44)), SizedBox(height: 10), SkeletonCard(leading: Bone.circle(44))])),
               error: (e, _) => BBCard(child: Text(problemText(e), style: TextStyle(color: context.muted))),
               data: (list) => Column(children: [
                 for (final d in list) _DeviceTile(device: d),

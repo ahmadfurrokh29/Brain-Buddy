@@ -9,6 +9,7 @@ import '../../core/parent_control.dart';
 import '../../core/providers.dart';
 import '../../core/session.dart';
 import '../../core/squads.dart';
+import '../../widgets/sliding_pill.dart';
 import '../settings/account_section.dart' show clearAppAfterLeaving, movedToRoute;
 
 /// Bottom navigation for the main tabs. Switching tabs fades the new tab in and rises it slightly.
@@ -102,18 +103,19 @@ class _MainShellState extends ConsumerState<MainShell> with SingleTickerProvider
           child: shell,
         ),
       ),
-      bottomNavigationBar: NavigationBar(
+      // One pill slides on a spring to the selected tab.
+      bottomNavigationBar: SlidingNavBar(
         selectedIndex: shell.currentIndex,
-        onDestinationSelected: (i) {
+        onSelected: (i) {
           if (i != shell.currentIndex) Haptics.tick();
           shell.goBranch(i, initialLocation: i == shell.currentIndex);
         },
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home_rounded), label: 'Home'),
-          NavigationDestination(icon: Icon(Icons.insights_outlined), selectedIcon: Icon(Icons.insights_rounded), label: 'Insights'),
-          NavigationDestination(icon: Icon(Icons.lock_clock_outlined), selectedIcon: Icon(Icons.lock_clock_rounded), label: 'Limits'),
-          NavigationDestination(icon: Icon(Icons.groups_outlined), selectedIcon: Icon(Icons.groups_rounded), label: 'Squads'),
-          NavigationDestination(icon: Icon(Icons.settings_outlined), selectedIcon: Icon(Icons.settings_rounded), label: 'Settings'),
+        items: const [
+          NavItem(Icons.home_outlined, Icons.home_rounded, 'Home'),
+          NavItem(Icons.insights_outlined, Icons.insights_rounded, 'Insights'),
+          NavItem(Icons.lock_clock_outlined, Icons.lock_clock_rounded, 'Limits'),
+          NavItem(Icons.groups_outlined, Icons.groups_rounded, 'Squads'),
+          NavItem(Icons.settings_outlined, Icons.settings_rounded, 'Settings'),
         ],
       ),
     );

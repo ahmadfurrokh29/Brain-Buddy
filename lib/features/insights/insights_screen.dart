@@ -10,6 +10,8 @@ import '../../core/models.dart';
 import '../../core/providers.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
+import '../../widgets/skeleton.dart';
+import '../../widgets/sliding_pill.dart';
 import '../onboarding/setup_apps_screen.dart' show AppBadge;
 import 'patterns_section.dart';
 import 'receipt_sheet.dart';
@@ -57,10 +59,12 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Insights')),
-      body: Builder(
+      body: LoadFade(
+        stateKey: _last == null,
+        child: Builder(
         builder: (context) {
           if (_last == null) {
-            return days.hasError ? Center(child: Text('${days.error}')) : const Center(child: CircularProgressIndicator());
+            return days.hasError ? Center(child: Text('${days.error}')) : const _InsightsSkeleton();
           }
           final (period, list) = _last!;
           final budget = config?.budget ?? 30;
@@ -80,19 +84,18 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
           return ListView(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
             children: [
-              SegmentedButton<_Range>(
-                segments: const [
-                  ButtonSegment(value: _Range.day, label: Text('Day')),
-                  ButtonSegment(value: _Range.week, label: Text('Week')),
-                  ButtonSegment(value: _Range.month, label: Text('Month')),
-                ],
-                selected: {_range},
-                showSelectedIcon: false,
-                onSelectionChanged: (s) => setState(() {
-                    Haptics.tick();
-                  _range = s.first;
-                  _offset = 0;
-                }),
+              SlidingSegments<_Range>(
+                values: _Range.values,
+                label: (r) => switch (r) { _Range.day => 'Day', _Range.week => 'Week', _Range.month => 'Month' },
+                selected: _range,
+                onChanged: (r) {
+                  if (r == _range) return;
+                  Haptics.tick();
+                  setState(() {
+                    _range = r;
+                    _offset = 0;
+                  });
+                },
               ),
               const SizedBox(height: 8),
               Row(
@@ -201,6 +204,7 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
             ],
           );
         },
+        ),
       ),
     );
   }
@@ -614,6 +618,34 @@ class _Axis {
             child: Text(format(value), maxLines: 1, softWrap: false, overflow: TextOverflow.visible, style: const TextStyle(fontSize: 12)),
           );
         },
+      ),
+    );
+  }
+}
+
+/// Insights while the first numbers load: the same cards, as skeletons.
+class _InsightsSkeleton extends StatelessWidget {
+  const _InsightsSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return Shimmer(
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+        physics: const NeverScrollableScrollPhysics(),
+        children: const [
+          Bone(height: 44, radius: 22),
+          SizedBox(height: 18),
+          Center(child: Bone(width: 140, height: 18)),
+          SizedBox(height: 18),
+          SkeletonStatRow(),
+          SizedBox(height: 12),
+          Bone(height: 44, radius: 22),
+          SizedBox(height: 22),
+          Bone(width: 120, height: 16),
+          SizedBox(height: 12),
+          BBCard(child: SizedBox(height: 196)),
+        ],
       ),
     );
   }

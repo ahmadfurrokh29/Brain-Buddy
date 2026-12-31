@@ -7,6 +7,7 @@ import '../../core/squads.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/brain_buddy.dart';
 import '../../widgets/common.dart';
+import '../../widgets/skeleton.dart';
 import '../onboarding/sign_in_screen.dart' show signInWithGoogleFlow;
 
 /// Squads tab: sign in, set a nickname, then create or join squads.
@@ -19,13 +20,13 @@ class SquadsScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Squads')),
       body: user.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
+        loading: () => const SkeletonList(),
         error: (e, _) => Center(child: Text('$e')),
         data: (u) {
           if (u == null) return const _SignIn();
           final profile = ref.watch(profileProvider);
           return profile.when(
-            loading: () => const Center(child: CircularProgressIndicator()),
+            loading: () => const SkeletonList(),
             error: (e, _) => Center(child: Text('$e')),
             data: (p) => p == null ? const ProfileForm() : _SquadList(me: p),
           );
@@ -177,8 +178,8 @@ class _SquadList extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final squads = ref.watch(mySquadsProvider);
-    return squads.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
+    return LoadFade(stateKey: squads.hasValue, child: squads.when(
+      loading: () => const SkeletonList(),
       error: (e, _) => Center(child: Padding(padding: const EdgeInsets.all(24), child: Text('Could not load squads: $e'))),
       data: (list) => ListView(padding: const EdgeInsets.fromLTRB(20, 0, 20, 24), children: [
         Row(children: [
@@ -208,7 +209,7 @@ class _SquadList extends ConsumerWidget {
           label: const Text('Join with code'),
         ),
       ]),
-    );
+    ));
   }
 
   Future<void> _create(BuildContext context, WidgetRef ref) async {

@@ -17,6 +17,7 @@ import '../insights/receipt_sheet.dart';
 import '../limits/earn_reels.dart';
 import '../limits/limits_screen.dart' show ManagedBanner;
 import '../onboarding/setup_apps_screen.dart' show AppBadge;
+import '../../widgets/skeleton.dart';
 
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
@@ -25,22 +26,23 @@ class HomeScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final today = ref.watch(todayProvider);
     final config = ref.watch(configProvider);
+    final loading = !today.hasValue || !config.hasValue;
+    return Scaffold(body: SafeArea(child: LoadFade(stateKey: loading, child: loading ? const _HomeSkeleton() : _content(context, ref))));
+  }
+
+  Widget _content(BuildContext context, WidgetRef ref) {
+    final today = ref.watch(todayProvider);
+    final config = ref.watch(configProvider);
     final status = ref.watch(statusProvider).value;
     final streak = ref.watch(streakProvider).value ?? 0;
     final alerting = ref.watch(unreadAlertDevicesProvider);
-
-    if (!today.hasValue || !config.hasValue) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    }
     final d = today.value!;
     final c = config.value!;
     final allowance = c.allowanceToday;
     final mood = Mood.of(d.watched, allowance);
     final t = Theme.of(context).textTheme;
 
-    return Scaffold(
-      body: SafeArea(
-        child: RefreshIndicator(
+    return RefreshIndicator(
           onRefresh: () async => refreshAll(ref),
           child: ListView(
             padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
@@ -162,9 +164,7 @@ class HomeScreen extends ConsumerWidget {
               if (c.isParentPaused) ManagedBanner(parent: c.managedBy!, pausedUntil: c.parentPausedUntil),
             ],
           ),
-        ),
-      ),
-    );
+        );
   }
 
   static String _leftText(int watched, int allowance) {
@@ -369,6 +369,49 @@ class _AlertBanner extends StatelessWidget {
           ),
           const Icon(Icons.chevron_right_rounded),
         ]),
+      ),
+    );
+  }
+}
+
+/// Home while today's numbers load: the same cards, as skeletons.
+class _HomeSkeleton extends StatelessWidget {
+  const _HomeSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return Shimmer(
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+        physics: const NeverScrollableScrollPhysics(),
+        children: const [
+          Row(children: [
+            Bone.circle(28),
+            SizedBox(width: 8),
+            Bone(width: 110, height: 18),
+            Spacer(),
+            Bone(width: 96, height: 30, radius: 15),
+          ]),
+          SizedBox(height: 16),
+          BBCard(
+            padding: EdgeInsets.fromLTRB(16, 24, 16, 20),
+            child: Column(children: [
+              Bone.circle(230),
+              SizedBox(height: 16),
+              Bone(width: 110, height: 40),
+              SizedBox(height: 8),
+              Bone(width: 80, height: 14),
+              SizedBox(height: 14),
+              Bone(width: 200, height: 34, radius: 17),
+              SizedBox(height: 8),
+              Bone(width: 150, height: 12),
+            ]),
+          ),
+          SizedBox(height: 12),
+          SkeletonStatRow(),
+          SizedBox(height: 12),
+          BBCard(child: SizedBox(height: 88)),
+        ],
       ),
     );
   }

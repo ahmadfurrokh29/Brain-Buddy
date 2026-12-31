@@ -7,6 +7,7 @@ import '../../core/parent_control.dart';
 import '../../core/providers.dart' show bridgeProvider;
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
+import '../../widgets/skeleton.dart';
 import '../limits/limits_editor.dart';
 import '../limits/limits_screen.dart' show LimitsBody;
 import 'name_dialog.dart';
@@ -37,7 +38,7 @@ class ManagedDeviceScreen extends ConsumerWidget {
         ],
       ),
       body: device.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
+        loading: () => const SkeletonList(count: 4, cardHeight: 110, avatars: false),
         error: (e, _) => const Center(child: Text('Could not load this phone. Check your internet.')),
         data: (d) => d == null
             ? const Center(child: Text('This phone is no longer linked.'))

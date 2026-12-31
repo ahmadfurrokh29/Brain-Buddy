@@ -6,6 +6,7 @@ import '../../core/providers.dart';
 import '../../core/parent_control.dart' show pausedUntilText;
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
+import '../../widgets/skeleton.dart';
 import 'limits_editor.dart';
 import 'app_budgets.dart';
 import 'earn_reels.dart';
@@ -21,7 +22,7 @@ class LimitsScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Limits & Locks')),
       body: config.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
+        loading: () => const SkeletonList(count: 4, cardHeight: 120, avatars: false),
         error: (e, _) => Center(child: Text('$e')),
         data: (c) => LimitsBody(
           c: c,

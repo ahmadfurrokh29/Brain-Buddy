@@ -9,6 +9,7 @@ import '../../core/providers.dart';
 import '../../core/squads.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
+import '../../widgets/skeleton.dart';
 import '../game/game_rules.dart';
 
 /// One squad: weekly leaderboard (fewest reels wins), last week's winner, invite code.
@@ -62,9 +63,9 @@ class _SquadDetailScreenState extends ConsumerState<SquadDetailScreen> {
         ],
       ),
       body: s == null
-          ? Center(child: squad.isLoading ? const CircularProgressIndicator() : const Text('This squad no longer exists.'))
+          ? (squad.isLoading ? const SkeletonList(count: 4, cardHeight: 64) : const Center(child: Text('This squad no longer exists.')))
           : members.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
+              loading: () => const SkeletonList(count: 4, cardHeight: 64),
               error: (e, _) => Center(child: Text('$e')),
               data: (list) => _Board(squad: s, members: list, myUid: uid),
             ),
