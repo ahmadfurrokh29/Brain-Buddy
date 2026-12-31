@@ -58,3 +58,6 @@ worker/.wrangler/
 *firebase-adminsdk*.json
 *service-account*.json
 *serviceAccount*.json
+firestore-tests/node_modules/
+firestore-debug.log
+firestore-tests/firestore-debug.log

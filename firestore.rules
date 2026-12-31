@@ -23,14 +23,33 @@ service cloud.firestore {
       return signedIn() && request.auth.uid in squad(squadId).memberUids;
     }
 
+    // Input checks shared by several documents.
+    function text(v, max) {
+      return v is string && v.size() <= max;
+    }
+    function nickname(v) {
+      return text(v, 24) && v.size() > 0;
+    }
+    // An emoji can be several characters long (skin tones, flags, families).
+    function avatar(v) {
+      return text(v, 32);
+    }
+    function squadName(v) {
+      return text(v, 30) && v.size() > 0;
+    }
+    // A field that is either missing or passes [ok].
+    function optional(d, key, ok) {
+      return !(key in d) || ok;
+    }
+
     // Profile: nickname + avatar emoji. Readable by signed-in users, writable only by its owner.
     match /users/{uid} {
       allow read: if signedIn();
       allow write: if signedIn() && request.auth.uid == uid
         && (request.method == 'delete'
             || (request.resource.data.keys().hasOnly(['name', 'avatar'])
-                && request.resource.data.name is string
-                && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 24));
+                && nickname(request.resource.data.name)
+                && optional(request.resource.data, 'avatar', avatar(request.resource.data.get('avatar', '')))));
     }
 
     // Cloud backup: day summaries and settings. Only the owner, and only with a Google account
@@ -52,15 +71,17 @@ service cloud.firestore {
     match /fcmTokens/{uid} {
       allow create, update: if signedIn() && request.auth.uid == uid
         && request.resource.data.keys().hasOnly(['token', 'updatedAt'])
-        && request.resource.data.token is string && request.resource.data.token.size() < 4096;
+        && request.resource.data.token is string && request.resource.data.token.size() < 4096
+        && optional(request.resource.data, 'updatedAt', request.resource.data.get('updatedAt', null) is timestamp);
       allow delete: if signedIn() && request.auth.uid == uid;
     }
 
     // Invite code -> squad id. Anyone signed in can look a code up (that's how joining works).
     match /codes/{code} {
       allow read: if signedIn();
-      allow create: if signedIn()
+      allow create: if signedIn() && code.size() <= 12
         && request.resource.data.keys().hasOnly(['squadId'])
+        && request.resource.data.squadId is string
         && squadAfter(request.resource.data.squadId).ownerUid == request.auth.uid;
       allow delete: if signedIn() && squad(resource.data.squadId).ownerUid == request.auth.uid;
     }
@@ -70,17 +91,24 @@ service cloud.firestore {
       allow read: if signedIn();
 
       allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['name', 'code', 'ownerUid', 'memberUids', 'createdAt'])
         && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.memberUids == [request.auth.uid]
-        && request.resource.data.name is string
-        && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 30;
+        && squadName(request.resource.data.name)
+        && text(request.resource.data.code, 12)
+        && request.resource.data.createdAt == request.time;
 
-      // Members can only add or remove themselves; the owner can rename, remove others or hand over.
+      // Members can only add or remove themselves. The owner can also rename the squad, remove others and
+      // hand the squad to another member, but can't put anyone else in it.
       allow update: if signedIn() && request.resource.data.memberUids.size() <= 8 && (
         (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberUids'])
           && (request.resource.data.memberUids.toSet().difference(resource.data.memberUids.toSet()) == [request.auth.uid].toSet()
               || resource.data.memberUids.toSet().difference(request.resource.data.memberUids.toSet()) == [request.auth.uid].toSet()))
-        || resource.data.ownerUid == request.auth.uid
+        || (resource.data.ownerUid == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'memberUids', 'ownerUid'])
+          && squadName(request.resource.data.name)
+          && request.resource.data.ownerUid in request.resource.data.memberUids
+          && request.resource.data.memberUids.toSet().difference(resource.data.memberUids.toSet()).size() == 0)
       );
 
       allow delete: if signedIn() && resource.data.ownerUid == request.auth.uid;
@@ -103,7 +131,10 @@ service cloud.firestore {
       allow create, update: if signedIn() && request.auth.uid == uid
         && request.resource.data.keys().hasOnly(['deviceId', 'deviceName', 'since', 'handedOff', 'handedOffAt'])
         && request.resource.data.deviceId is string && request.resource.data.deviceId.size() <= 64
-        && request.resource.data.deviceName is string && request.resource.data.deviceName.size() <= 80;
+        && request.resource.data.deviceName is string && request.resource.data.deviceName.size() <= 80
+        && optional(request.resource.data, 'handedOff', request.resource.data.get('handedOff', false) is bool)
+        && optional(request.resource.data, 'since', request.resource.data.get('since', null) is timestamp)
+        && optional(request.resource.data, 'handedOffAt', request.resource.data.get('handedOffAt', null) is timestamp);
     }
 
     // ---------------------------------------------------------------- parent control
@@ -150,6 +181,9 @@ service cloud.firestore {
                                                  'config', 'code', 'createdAt'])
         && request.resource.data.childUid == childUid
         && request.resource.data.config is map
+        && text(request.resource.data.get('parentName', ''), 40)
+        && text(request.resource.data.get('childName', ''), 40)
+        && text(request.resource.data.get('deviceName', ''), 80)
         && code(request.resource.data.code).childUid == childUid
         && code(request.resource.data.code).parentUid == request.resource.data.parentUid;
 
@@ -161,11 +195,21 @@ service cloud.firestore {
           && request.resource.data.config is map
           && (!('pausedUntil' in request.resource.data) || (request.resource.data.pausedUntil is int && request.resource.data.pausedUntil >= 0))
           && (!('alertsSeen' in request.resource.data) || request.resource.data.alertsSeen is int)
-          && request.resource.data.deviceName is string && request.resource.data.deviceName.size() <= 40)
+          && optional(request.resource.data, 'switchApproved', text(request.resource.data.get('switchApproved', ''), 64))
+          && optional(request.resource.data, 'configAt', request.resource.data.get('configAt', null) is timestamp)
+          // 80, the longest name a phone reports for itself when it's linked.
+          && request.resource.data.deviceName is string && request.resource.data.deviceName.size() <= 80)
         || (request.auth.uid == childUid
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['today', 'todayDay', 'seenAt', 'switchRequest', 'alertCount', 'lastAlertAt'])
           && (!('today' in request.resource.data) || (request.resource.data.today is int && request.resource.data.today >= 0))
-          && (!('switchRequest' in request.resource.data) || request.resource.data.switchRequest is map)
+          && (!('switchRequest' in request.resource.data)
+              || (request.resource.data.switchRequest is map
+                  && request.resource.data.switchRequest.keys().hasOnly(['deviceId', 'deviceName', 'at'])
+                  && text(request.resource.data.switchRequest.get('deviceId', ''), 64)
+                  && text(request.resource.data.switchRequest.get('deviceName', ''), 80)))
+          && optional(request.resource.data, 'todayDay', text(request.resource.data.get('todayDay', ''), 10))
+          && optional(request.resource.data, 'seenAt', request.resource.data.get('seenAt', null) is timestamp)
+          && optional(request.resource.data, 'lastAlertAt', request.resource.data.get('lastAlertAt', null) is timestamp)
           // The alert counter only goes up (the parent's unread count is alertCount - alertsSeen).
           && (!('alertCount' in request.resource.data)
               || (request.resource.data.alertCount is int && request.resource.data.alertCount >= resource.data.get('alertCount', 0)))));
@@ -187,6 +231,11 @@ service cloud.firestore {
           && request.resource.data.type in ['clock', 'countingOff', 'switch', 'settings']
           && (!('page' in request.resource.data) || request.resource.data.page in ['appInfo', 'accessibility', 'permissions', 'uninstall', 'store'])
           && request.resource.data.atMs is int
+          && optional(request.resource.data, 'byMs', request.resource.data.get('byMs', 0) is int)
+          && optional(request.resource.data, 'fromMs', request.resource.data.get('fromMs', 0) is int)
+          && optional(request.resource.data, 'toMs', request.resource.data.get('toMs', 0) is int)
+          && optional(request.resource.data, 'zone', request.resource.data.get('zone', false) is bool)
+          && optional(request.resource.data, 'createdAt', request.resource.data.get('createdAt', null) is timestamp)
           && (!('reason' in request.resource.data) || request.resource.data.reason in ['switchedOff', 'notRunning', 'missedRestart'])
           && (!('phone' in request.resource.data) || (request.resource.data.phone is string && request.resource.data.phone.size() <= 40));
       }
@@ -198,6 +247,12 @@ service cloud.firestore {
       let d = request.resource.data;
       return d.keys().hasOnly(['name', 'avatar', 'weekKey', 'weekWatched', 'todayWatched',
                                'prevWeekKey', 'prevWeekWatched', 'updatedAt', 'gameWeekKey', 'gameWeekBest'])
+        && optional(d, 'name', nickname(d.get('name', 'x')))
+        && optional(d, 'avatar', avatar(d.get('avatar', '')))
+        && optional(d, 'weekKey', text(d.get('weekKey', ''), 10))
+        && optional(d, 'prevWeekKey', text(d.get('prevWeekKey', ''), 10))
+        && optional(d, 'prevWeekWatched', d.get('prevWeekWatched', 0) is int && d.get('prevWeekWatched', 0) >= 0 && d.get('prevWeekWatched', 0) <= 20000)
+        && optional(d, 'updatedAt', d.get('updatedAt', null) is timestamp)
         && (!('gameWeekBest' in d) || (d.gameWeekBest is int && d.gameWeekBest >= 0 && d.gameWeekBest <= 1800))
         && (!('gameWeekKey' in d) || (d.gameWeekKey is string && d.gameWeekKey.size() == 10))
         && (resource == null
@@ -206,7 +261,7 @@ service cloud.firestore {
             || resource.data.gameWeekKey != d.gameWeekKey
             || d.gameWeekBest >= resource.data.gameWeekBest)
         && (!('weekWatched' in d) || (d.weekWatched is int && d.weekWatched >= 0 && d.weekWatched <= 20000))
-        && (!('todayWatched' in d) || (d.todayWatched is int && d.todayWatched >= 0))
+        && (!('todayWatched' in d) || (d.todayWatched is int && d.todayWatched >= 0 && d.todayWatched <= 20000))
         && (resource == null
             || !('weekWatched' in resource.data)
             || resource.data.weekKey != d.weekKey
