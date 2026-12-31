@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FieldValue
@@ -13,6 +14,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Date
 
 /**
  * Alerts for the parent, from a managed phone: the clock was changed, counting was turned off. Each one is
@@ -27,6 +29,8 @@ object ParentAlerts {
     private const val MAX_WAITING = 20
     private const val RETRY_GAP_MS = 60_000L
     private const val SOON_MS = 20_000L
+    /** Alerts are deleted automatically after 60 days (Firestore TTL on "expireAt"). */
+    private const val KEEP_MS = 60L * 24 * 60 * 60 * 1000
     private val FINAL_ANSWERS = setOf(200, 400, 404, 429)
 
     private val inFlight = HashSet<String>()
@@ -88,6 +92,8 @@ object ParentAlerts {
             val f = item.getJSONObject("fields")
             for (k in f.keys()) fields[k] = f.get(k)
             fields["createdAt"] = FieldValue.serverTimestamp()
+            // Deleted automatically after 60 days (Firestore TTL on "expireAt").
+            fields["expireAt"] = Timestamp(Date(System.currentTimeMillis() + KEEP_MS))
             val batch = db.batch()
             batch.set(link.collection("alerts").document(id), fields)
             batch.update(link, mapOf("alertCount" to FieldValue.increment(1), "lastAlertAt" to FieldValue.serverTimestamp()))

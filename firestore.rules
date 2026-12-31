@@ -227,7 +227,7 @@ service cloud.firestore {
         allow read, delete: if signedIn() && request.auth.uid == parentUid();
         allow create: if signedIn() && request.auth.uid == childUid
           && exists(/databases/$(database)/documents/links/$(childUid))
-          && request.resource.data.keys().hasOnly(['type', 'atMs', 'createdAt', 'byMs', 'zone', 'reason', 'fromMs', 'toMs', 'phone', 'page'])
+          && request.resource.data.keys().hasOnly(['type', 'atMs', 'createdAt', 'expireAt', 'byMs', 'zone', 'reason', 'fromMs', 'toMs', 'phone', 'page'])
           && request.resource.data.type in ['clock', 'countingOff', 'switch', 'settings']
           && (!('page' in request.resource.data) || request.resource.data.page in ['appInfo', 'accessibility', 'permissions', 'uninstall', 'store'])
           && request.resource.data.atMs is int
@@ -236,6 +236,8 @@ service cloud.firestore {
           && optional(request.resource.data, 'toMs', request.resource.data.get('toMs', 0) is int)
           && optional(request.resource.data, 'zone', request.resource.data.get('zone', false) is bool)
           && optional(request.resource.data, 'createdAt', request.resource.data.get('createdAt', null) is timestamp)
+          // Firestore deletes the alert at this time (a TTL policy on the "alerts" collection group).
+          && optional(request.resource.data, 'expireAt', request.resource.data.get('expireAt', null) is timestamp)
           && (!('reason' in request.resource.data) || request.resource.data.reason in ['switchedOff', 'notRunning', 'missedRestart'])
           && (!('phone' in request.resource.data) || (request.resource.data.phone is string && request.resource.data.phone.size() <= 40));
       }

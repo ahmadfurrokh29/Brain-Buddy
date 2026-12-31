@@ -17,6 +17,10 @@ import 'providers.dart';
 /// Max people per Squad (also enforced by the Firestore rules).
 const kMaxSquadSize = 8;
 
+/// How many squads one person can be in. Each squad is synced in the background, so it's kept small.
+const kMaxSquadsPerUser = 10;
+const _tooManySquads = SquadException('You can be in up to $kMaxSquadsPerUser squads. Leave one to join or start another.');
+
 /// Avatars to choose from. No photos are uploaded.
 const kAvatars = ['🦊', '🐼', '🐯', '🐸', '🐙', '🦄', '🐧', '🐨', '🦁', '🐵', '🐳', '🦉'];
 
@@ -226,8 +230,15 @@ class SquadsRepo {
   Stream<Squad?> squad(String squadId) =>
       db.collection('squads').doc(squadId).snapshots().map((d) => d.exists ? Squad.fromDoc(d) : null);
 
+  /// True when the user is already in [kMaxSquadsPerUser] squads.
+  Future<bool> _atSquadLimit(String uid) async {
+    final n = await db.collection('squads').where('memberUids', arrayContains: uid).count().get();
+    return (n.count ?? 0) >= kMaxSquadsPerUser;
+  }
+
   Future<Squad> create(String name, Profile me) async {
     final uid = user!.uid;
+    if (await _atSquadLimit(uid)) throw _tooManySquads;
     final ref = db.collection('squads').doc();
     final code = await _freeCode();
     final batch = db.batch()
@@ -247,11 +258,13 @@ class SquadsRepo {
     final squadId = codeDoc.data()?['squadId'] as String?;
     if (squadId == null) throw const SquadException('No squad has that code. Check it and try again.');
     final ref = db.collection('squads').doc(squadId);
+    final atLimit = await _atSquadLimit(uid);
     final squad = await db.runTransaction((tx) async {
       final snap = await tx.get(ref);
       if (!snap.exists) throw const SquadException('That squad no longer exists.');
       final s = Squad.fromDoc(snap);
       if (s.memberUids.contains(uid)) return s;
+      if (atLimit) throw _tooManySquads;
       if (s.memberUids.length >= kMaxSquadSize) throw const SquadException('That squad is full ($kMaxSquadSize people).');
       tx.update(ref, {'memberUids': FieldValue.arrayUnion([uid])});
       return s;

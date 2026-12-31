@@ -185,7 +185,7 @@ describe('parent control', () => {
   });
   test('alerts: the child writes them, only the parent reads them', async () => {
     await linked();
-    const alert = { type: 'clock', atMs: 1767000000000, byMs: 3600000, zone: false, createdAt: serverTimestamp() };
+    const alert = { type: 'clock', atMs: 1767000000000, byMs: 3600000, zone: false, createdAt: serverTimestamp(), expireAt: new Date(Date.now() + 5e9) };
     await assertSucceeds(setDoc(doc(db('kid'), 'links/kid/alerts/a1'), alert));
     await assertSucceeds(getDoc(doc(db('mom'), 'links/kid/alerts/a1')));
     await assertFails(getDoc(doc(db('kid'), 'links/kid/alerts/a1')));
@@ -195,6 +195,7 @@ describe('parent control', () => {
     await linked();
     await assertFails(setDoc(doc(db('kid'), 'links/kid/alerts/a2'), { type: 'clock', atMs: 1, byMs: 'lots' }));
     await assertFails(setDoc(doc(db('kid'), 'links/kid/alerts/a3'), { type: 'party', atMs: 1 }));
+    await assertFails(setDoc(doc(db('kid'), 'links/kid/alerts/a7'), { type: 'clock', atMs: 1, expireAt: 'never' }));
     await assertFails(setDoc(doc(db('x'), 'links/kid/alerts/a4'), { type: 'clock', atMs: 1 }));
   });
   test('settings and counting-off alerts', async () => {

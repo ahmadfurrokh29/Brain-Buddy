@@ -15,6 +15,9 @@ import 'nudges.dart' show kWorkerTimeout, workerClient, workerPost;
 import 'providers.dart';
 import 'squads.dart';
 
+/// Alerts are deleted automatically 60 days after they happen (Firestore TTL on "expireAt").
+const kAlertKeepMs = 60 * 24 * 60 * 60 * 1000;
+
 /// How long a pairing code shown on the child's phone works.
 const kPairCodeMinutes = 10;
 
@@ -510,6 +513,7 @@ class ParentControlRepo {
             'atMs': now,
             'phone': phone,
             'createdAt': FieldValue.serverTimestamp(),
+            'expireAt': Timestamp.fromMillisecondsSinceEpoch(now + kAlertKeepMs),
           }))
         .commit();
     unawaited(_pushAlert(alertId));
