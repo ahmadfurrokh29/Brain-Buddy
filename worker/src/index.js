@@ -34,14 +34,25 @@ const ALERTS_PER_WINDOW = 20;
 const WINDOW_MS = 60 * 60 * 1000;
 const JWKS_URL = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
 const APP_CHECK_JWKS_URL = 'https://firebaseappcheck.googleapis.com/v1/jwks';
+// Firebase user ids and Firestore document ids: letters and digits only, so they can't reach another path.
+const ID = /^[A-Za-z0-9]{1,128}$/;
+// The app's requests are a few short fields; anything bigger isn't from the app.
+const MAX_BODY_BYTES = 10_000;
+// Every call to Google gives up after 10 seconds, so a slow answer can't leave a request hanging.
+const CALL_TIMEOUT_MS = 10_000;
+
+function timed(url, opts = {}) {
+  return fetch(url, { ...opts, signal: opts.signal ?? AbortSignal.timeout(CALL_TIMEOUT_MS) });
+}
 
 export default {
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(cleanUpSquads(env, fetch).then((r) => console.log('squad clean-up', JSON.stringify(r))));
+    ctx.waitUntil(cleanUpSquads(env, timed).then((r) => console.log('squad clean-up', JSON.stringify(r))));
   },
 
   async fetch(request, env, ctx) {
     const path = new URL(request.url).pathname;
+    if (Number(request.headers.get('content-length') ?? 0) > MAX_BODY_BYTES) return json({ error: 'too large' }, 413);
     // App Check: proves the request comes from the real Brain Bean app (Play Integrity), not a script using
     // a copied sign-in. APP_CHECK in wrangler.toml: "monitor" only logs a missing or bad token, "enforce" refuses it.
     if (request.method === 'POST' && !(await verifyAppCheck(request.headers.get('X-Firebase-AppCheck'), env))) {
@@ -65,7 +76,7 @@ export default {
       if (!fromUid) return json({ error: 'not signed in' }, 401);
 
       const { squadId, toUid } = body;
-      if (typeof squadId !== 'string' || typeof toUid !== 'string' || toUid === fromUid) {
+      if (typeof squadId !== 'string' || typeof toUid !== 'string' || !ID.test(squadId) || !ID.test(toUid) || toUid === fromUid) {
         return json({ error: 'bad request' }, 400);
       }
 
@@ -102,7 +113,7 @@ export default {
       const name = sender?.fields?.name?.stringValue ?? 'A friend';
       const avatar = sender?.fields?.avatar?.stringValue ?? '👋';
 
-      const send = await fetch(`https://fcm.googleapis.com/v1/projects/${projectId}/messages:send`, {
+      const send = await timed(`https://fcm.googleapis.com/v1/projects/${projectId}/messages:send`, {
         method: 'POST',
         headers: { ...auth, 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -118,7 +129,7 @@ export default {
         const err = await send.text();
         // The friend uninstalled or the token expired: forget it.
         if (send.status === 404 || err.includes('UNREGISTERED')) {
-          ctx.waitUntil(fetch(fs(`fcmTokens/${toUid}`), { method: 'DELETE', headers: auth }));
+          ctx.waitUntil(timed(fs(`fcmTokens/${toUid}`), { method: 'DELETE', headers: auth }));
           return json({ error: 'friend has no notifications' }, 404);
         }
         return json({ error: 'push failed' }, 502);
@@ -126,7 +137,7 @@ export default {
 
       // Remember this nudge for the rate limit after answering, so the sender doesn't wait for it.
       const times = [...recent, now].map((t) => ({ integerValue: String(t) }));
-      ctx.waitUntil(fetch(fs(pairPath), {
+      ctx.waitUntil(timed(fs(pairPath), {
         method: 'PATCH',
         headers: { ...auth, 'Content-Type': 'application/json' },
         body: JSON.stringify({ fields: { times: { arrayValue: { values: times } } } }),
@@ -190,7 +201,7 @@ async function parentAlert(request, env, ctx) {
     const unread = Math.max(1, num(link.fields?.alertCount) - num(link.fields?.alertsSeen));
     const parts = alertParts(alert.fields ?? {});
     const text = unread > 1 ? `${phone} · ${unread} new alerts\n${parts.detail}` : `${phone} · ${parts.detail}`;
-    const send = await fetch(`https://fcm.googleapis.com/v1/projects/${projectId}/messages:send`, {
+    const send = await timed(`https://fcm.googleapis.com/v1/projects/${projectId}/messages:send`, {
       method: 'POST',
       headers: { ...auth, 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -212,14 +223,14 @@ async function parentAlert(request, env, ctx) {
       const err = await send.text();
       console.log('alert: push failed', send.status, err.slice(0, 300));
       if (send.status === 404 || err.includes('UNREGISTERED')) {
-        ctx.waitUntil(fetch(fs(`fcmTokens/${parentUid}`), { method: 'DELETE', headers: auth }));
+        ctx.waitUntil(timed(fs(`fcmTokens/${parentUid}`), { method: 'DELETE', headers: auth }));
         return json({ error: 'parent has no notifications' }, 404);
       }
       return json({ error: 'push failed' }, 502);
     }
 
     // Remember it was pushed (so it isn't pushed twice) and count it for the hourly limit.
-    const patch = (path, mask, fields) => fetch(`${fs(path)}?${mask.map((m) => `updateMask.fieldPaths=${m}`).join('&')}`, {
+    const patch = (path, mask, fields) => timed(`${fs(path)}?${mask.map((m) => `updateMask.fieldPaths=${m}`).join('&')}`, {
       method: 'PATCH',
       headers: { ...auth, 'Content-Type': 'application/json' },
       body: JSON.stringify({ fields }),
@@ -299,7 +310,7 @@ async function deleteAccount(request, env) {
     const writes = [];
 
     // Squads: leave each one. The last one out deletes it; an owner leaving hands it to the next member.
-    const q = await fetch(`${docs}:runQuery`, {
+    const q = await timed(`${docs}:runQuery`, {
       method: 'POST',
       headers: { ...auth, 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -349,7 +360,7 @@ async function deleteAccount(request, env) {
 
     // Firestore takes up to 500 writes per commit.
     for (let i = 0; i < writes.length; i += 450) {
-      const c = await fetch(`https://firestore.googleapis.com/v1/${dbPath}/documents:commit`, {
+      const c = await timed(`https://firestore.googleapis.com/v1/${dbPath}/documents:commit`, {
         method: 'POST',
         headers: { ...auth, 'Content-Type': 'application/json' },
         body: JSON.stringify({ writes: writes.slice(i, i + 450) }),
@@ -358,7 +369,7 @@ async function deleteAccount(request, env) {
     }
 
     // Finally the login itself.
-    const d = await fetch(`https://identitytoolkit.googleapis.com/v1/projects/${projectId}/accounts:delete`, {
+    const d = await timed(`https://identitytoolkit.googleapis.com/v1/projects/${projectId}/accounts:delete`, {
       method: 'POST',
       headers: { ...auth, 'Content-Type': 'application/json' },
       body: JSON.stringify({ localId: uid }),
@@ -376,7 +387,7 @@ async function listNames(collectionUrl, auth) {
   const names = [];
   let pageToken = '';
   do {
-    const r = await fetch(`${collectionUrl}?pageSize=300&mask.fieldPaths=__name__${pageToken ? `&pageToken=${pageToken}` : ''}`, { headers: auth });
+    const r = await timed(`${collectionUrl}?pageSize=300&mask.fieldPaths=__name__${pageToken ? `&pageToken=${pageToken}` : ''}`, { headers: auth });
     if (!r.ok) {
       if (r.status === 404) return names;
       throw new Error(`list ${r.status}`);
@@ -478,7 +489,7 @@ function json(body, status = 200) {
 }
 
 async function getDoc(url, headers) {
-  const r = await fetch(url, { headers });
+  const r = await timed(url, { headers });
   return r.ok ? r.json() : null;
 }
 
@@ -508,7 +519,7 @@ async function checkIdToken(header, projectId) {
   if (claims.exp < now || claims.iat > now + 300 || !claims.sub) return null;
 
   if (!jwksCache.keys || Date.now() > jwksCache.until) {
-    const r = await fetch(JWKS_URL);
+    const r = await timed(JWKS_URL);
     jwksCache = { keys: (await r.json()).keys, until: Date.now() + 60 * 60 * 1000 };
   }
   const jwk = jwksCache.keys.find((k) => k.kid === head.kid);
@@ -537,7 +548,7 @@ export async function verifyAppCheck(token, env) {
     if (!(claims.exp > Math.floor(Date.now() / 1000))) return false;
 
     if (!appCheckKeys.keys || Date.now() > appCheckKeys.until) {
-      const r = await fetch(APP_CHECK_JWKS_URL, { signal: AbortSignal.timeout(10_000) });
+      const r = await timed(APP_CHECK_JWKS_URL, { signal: AbortSignal.timeout(10_000) });
       // Google asks for these keys to be cached no longer than 6 hours.
       appCheckKeys = { keys: (await r.json()).keys, until: Date.now() + 6 * 60 * 60 * 1000 };
     }
@@ -571,7 +582,7 @@ async function accessToken(sa) {
   const der = Uint8Array.from(atob(pem), (c) => c.charCodeAt(0));
   const key = await crypto.subtle.importKey('pkcs8', der, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']);
   const sig = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, new TextEncoder().encode(`${header}.${claims}`));
-  const r = await fetch('https://oauth2.googleapis.com/token', {
+  const r = await timed('https://oauth2.googleapis.com/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: `grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=${header}.${claims}.${b64urlFromBytes(new Uint8Array(sig))}`,
