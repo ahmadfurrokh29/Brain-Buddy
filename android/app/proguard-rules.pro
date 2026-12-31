@@ -7,3 +7,10 @@
 -keep class kotlin.** { *; }
 -keep class kotlinx.coroutines.** { *; }
 -keepattributes Signature,InnerClasses,EnclosingMethod
+
+# Release builds drop verbose, debug and info logs. Warnings and errors stay, for bug reports.
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+    public static int d(...);
+    public static int i(...);
+}
