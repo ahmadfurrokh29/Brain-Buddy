@@ -28,11 +28,18 @@ void clearAppAfterLeaving(WidgetRef ref) {
 /// Where a phone goes after another phone took its account.
 String movedToRoute(String phone) => Uri(path: '/setup/sign-in', queryParameters: {'movedTo': phone}).toString();
 
-/// Settings → Account: nickname, sign out, delete. (Signing in is required, so the signed-out row only shows
-/// for a moment while leaving.)
+/// Set by billing (RevenueCat) once it's in; until then nobody has bought Pro.
+final isProProvider = Provider<bool>((ref) => false);
+
+/// Which part of the account Settings shows: the name card at the top, or Sign out / Delete at the bottom.
+enum AccountPart { profile, actions }
+
+/// Settings → the name card (nickname, email and the Pro strip) at the top, and the Account card (sign out,
+/// delete) at the bottom. Signing in is required, so the signed-out row only shows for a moment while leaving.
 /// Cloud backup is automatic while signed in, so it has no switch.
 class AccountSection extends ConsumerStatefulWidget {
-  const AccountSection({super.key});
+  final AccountPart part;
+  const AccountSection({super.key, required this.part});
 
   @override
   ConsumerState<AccountSection> createState() => _AccountSectionState();
@@ -42,15 +49,15 @@ class _AccountSectionState extends ConsumerState<AccountSection> {
   bool _signingIn = false;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      widget.part == AccountPart.profile ? _profile(context) : _actions(context);
+
+  Widget _profile(BuildContext context) {
     final user = ref.watch(authUserProvider).value;
     final profile = ref.watch(profileProvider).value;
-    // A parent-managed phone can't sign out or delete its account: that would end the parent's control.
-    final managedBy = ref.watch(configProvider).value?.managedBy;
-
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      const SectionTitle('Account'),
-      BBCard(
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: BBCard(
         padding: EdgeInsets.zero,
         child: Column(children: [
           if (user == null)
@@ -63,7 +70,7 @@ class _AccountSectionState extends ConsumerState<AccountSection> {
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: _signingIn ? null : _signIn,
             )
-          else ...[
+          else
             ListTile(
               leading: Text(profile?.avatar ?? '🙂', style: const TextStyle(fontSize: 26)),
               title: Text(profile?.name ?? 'Set a nickname'),
@@ -71,24 +78,39 @@ class _AccountSectionState extends ConsumerState<AccountSection> {
               trailing: const Icon(Icons.edit_rounded),
               onTap: () => _editProfile(profile),
             ),
-            if (managedBy != null)
-              ListTile(
-                leading: const Icon(Icons.lock_outline_rounded),
-                title: const Text('Sign out and delete account are off'),
-                subtitle: Text('This phone is managed by $managedBy. Only $managedBy can stop that, from their phone.'),
-              )
-            else ...[
-              ListTile(
-                leading: const Icon(Icons.logout_rounded, color: BB.coral),
-                title: const Text('Sign out', style: TextStyle(color: BB.coral)),
-                onTap: _signOut,
-              ),
-              ListTile(
-                leading: const Icon(Icons.person_remove_rounded, color: BB.coral),
-                title: const Text('Delete account', style: TextStyle(color: BB.coral, fontWeight: FontWeight.w700)),
-                onTap: _deleteAccount,
-              ),
-            ],
+          _ProStrip(isPro: ref.watch(isProProvider)),
+        ]),
+      ),
+    );
+  }
+
+  Widget _actions(BuildContext context) {
+    final user = ref.watch(authUserProvider).value;
+    if (user == null) return const SizedBox.shrink();
+    // A parent-managed phone can't sign out or delete its account: that would end the parent's control.
+    final managedBy = ref.watch(configProvider).value?.managedBy;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const SectionTitle('Account'),
+      BBCard(
+        padding: EdgeInsets.zero,
+        child: Column(children: [
+          if (managedBy != null)
+            ListTile(
+              leading: const Icon(Icons.lock_outline_rounded),
+              title: const Text('Sign out and delete account are off'),
+              subtitle: Text('This phone is managed by $managedBy. Only $managedBy can stop that, from their phone.'),
+            )
+          else ...[
+            ListTile(
+              leading: const Icon(Icons.logout_rounded, color: BB.coral),
+              title: const Text('Sign out', style: TextStyle(color: BB.coral)),
+              onTap: _signOut,
+            ),
+            ListTile(
+              leading: const Icon(Icons.person_remove_rounded, color: BB.coral),
+              title: const Text('Delete account', style: TextStyle(color: BB.coral, fontWeight: FontWeight.w700)),
+              onTap: _deleteAccount,
+            ),
           ],
         ]),
       ),
@@ -187,5 +209,36 @@ class _AccountSectionState extends ConsumerState<AccountSection> {
           ),
         ) ??
         false;
+  }
+}
+
+/// The gold strip along the bottom of the name card: "Get Brain Bean Pro", or "You're Pro" once bought.
+/// Either way it opens the Pro page.
+class _ProStrip extends StatelessWidget {
+  final bool isPro;
+  const _ProStrip({required this.isPro});
+
+  static const _gold = Color(0xFFF5B700);
+  static const _goldLight = Color(0xFFFFD96A);
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: Ink(
+        decoration: const BoxDecoration(gradient: LinearGradient(colors: [_goldLight, _gold])),
+        child: InkWell(
+          onTap: () => context.push('/pro'),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            child: Text(
+              isPro ? "👑  You're Pro ✓" : '👑  Get Brain Bean Pro',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: BB.ink, fontWeight: FontWeight.w800, fontSize: 16),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }

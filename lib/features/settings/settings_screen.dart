@@ -52,6 +52,7 @@ class _SettingsBody extends ConsumerWidget {
       padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
       children: [
         if (managed) ...[const SizedBox(height: 8), ManagedBanner(parent: c.managedBy!, pausedUntil: c.isParentPaused ? c.parentPausedUntil : 0)],
+        const AccountSection(part: AccountPart.profile),
         const SectionTitle('Tracking'),
         _Group(children: [
           ListTile(
@@ -119,26 +120,6 @@ class _SettingsBody extends ConsumerWidget {
             title: const Text('"Why are you here?" pause'),
           ),
         ]),
-        const SectionTitle('Look & feel'),
-        _Group(children: [
-          ListTile(
-            leading: const Icon(Icons.palette_outlined),
-            title: const Text('Theme'),
-            trailing: BBDropdown<ThemeMode>(
-              value: themeMode,
-              options: ThemeMode.values,
-              label: (m) => switch (m) { ThemeMode.system => 'Same as phone', ThemeMode.light => 'Light', ThemeMode.dark => 'Dark' },
-              onChanged: (m) => ref.read(themeModeProvider.notifier).set(m),
-            ),
-          ),
-          SwitchListTile(
-            secondary: const Icon(Icons.vibration_rounded),
-            value: ref.watch(vibrationProvider),
-            onChanged: (v) => ref.read(vibrationProvider.notifier).set(v),
-            title: const Text('Vibration'),
-          ),
-        ]),
-        const AccountSection(),
         const SectionTitle('Family'),
         _Group(children: [
           ListTile(
@@ -190,6 +171,26 @@ class _SettingsBody extends ConsumerWidget {
           ),
           const ListTile(leading: Icon(Icons.info_outline_rounded), title: Text('Version'), trailing: Text('1.0.0 (beta)')),
         ]),
+        const SectionTitle('Look & feel'),
+        _Group(children: [
+          ListTile(
+            leading: const Icon(Icons.palette_outlined),
+            title: const Text('Theme'),
+            trailing: BBDropdown<ThemeMode>(
+              value: themeMode,
+              options: ThemeMode.values,
+              label: (m) => switch (m) { ThemeMode.system => 'Same as phone', ThemeMode.light => 'Light', ThemeMode.dark => 'Dark' },
+              onChanged: (m) => ref.read(themeModeProvider.notifier).set(m),
+            ),
+          ),
+          SwitchListTile(
+            secondary: const Icon(Icons.vibration_rounded),
+            value: ref.watch(vibrationProvider),
+            onChanged: (v) => ref.read(vibrationProvider.notifier).set(v),
+            title: const Text('Vibration'),
+          ),
+        ]),
+        const AccountSection(part: AccountPart.actions),
       ],
     );
   }
