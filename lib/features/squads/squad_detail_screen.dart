@@ -84,9 +84,13 @@ class _SquadDetailScreenState extends ConsumerState<SquadDetailScreen> {
         ],
       ),
     );
-    if (ok != true) return;
-    await ref.read(squadsRepoProvider).leave(s);
-    if (mounted) context.pop();
+    if (ok != true || !mounted) return;
+    try {
+      await withSpinner(context, 'Leaving squad…', () => ref.read(squadsRepoProvider).leave(s));
+      if (mounted) context.pop();
+    } catch (_) {
+      if (mounted) showSnack(context, 'Could not leave the squad. Check your internet.');
+    }
   }
 
   Future<void> _delete(Squad s) async {
@@ -104,9 +108,9 @@ class _SquadDetailScreenState extends ConsumerState<SquadDetailScreen> {
         ],
       ),
     );
-    if (ok != true) return;
+    if (ok != true || !mounted) return;
     try {
-      await ref.read(squadsRepoProvider).deleteSquad(s);
+      await withSpinner(context, 'Deleting squad…', () => ref.read(squadsRepoProvider).deleteSquad(s));
       if (!mounted) return;
       showSnack(context, '${s.name} deleted');
       context.pop();
@@ -163,6 +167,11 @@ class _Board extends ConsumerWidget {
             ]),
           ),
         SectionTitle('This week', trailing: Text('Fewest reels wins', style: t.bodySmall?.copyWith(color: context.muted))),
+        Padding(
+          padding: const EdgeInsets.only(left: 4, bottom: 8),
+          child: Text('Monday to today · scores update every 30 minutes',
+              style: t.bodySmall?.copyWith(color: context.muted)),
+        ),
         BBCard(
           padding: const EdgeInsets.symmetric(vertical: 4),
           child: Column(children: [

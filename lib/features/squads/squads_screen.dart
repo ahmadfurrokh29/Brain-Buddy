@@ -216,7 +216,7 @@ class _SquadList extends ConsumerWidget {
     final name = await _ask(context, 'Name your squad', 'e.g. The Detox Club', maxLength: 30);
     if (name == null || !context.mounted) return;
     try {
-      final s = await ref.read(squadsRepoProvider).create(name, me);
+      final s = await withSpinner(context, 'Creating squad…', () => ref.read(squadsRepoProvider).create(name, me));
       if (context.mounted) context.push('/squads/${s.id}');
     } catch (e) {
       if (context.mounted) showSnack(context, '$e');
@@ -227,7 +227,7 @@ class _SquadList extends ConsumerWidget {
     final code = await _ask(context, 'Enter invite code', 'e.g. K7M2QX', maxLength: 8, caps: true);
     if (code == null || !context.mounted) return;
     try {
-      final s = await ref.read(squadsRepoProvider).join(code, me);
+      final s = await withSpinner(context, 'Joining squad…', () => ref.read(squadsRepoProvider).join(code, me));
       if (context.mounted) context.push('/squads/${s.id}');
     } catch (e) {
       if (context.mounted) showSnack(context, '$e');

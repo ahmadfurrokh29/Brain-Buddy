@@ -144,35 +144,7 @@ class _AccountSectionState extends ConsumerState<AccountSection> {
     if (mounted) context.go('/setup/sign-in');
   }
 
-  /// A spinner that can't be dismissed while [work] runs, so it's clear something is happening.
-  Future<T> _withSpinner<T>(String label, Future<T> Function() work) async {
-    final navigator = Navigator.of(context, rootNavigator: true);
-    showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      useRootNavigator: true,
-      builder: (_) => PopScope(
-        canPop: false,
-        child: Center(
-          child: Card(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                const CircularProgressIndicator(),
-                const SizedBox(height: 16),
-                Text(label),
-              ]),
-            ),
-          ),
-        ),
-      ),
-    );
-    try {
-      return await work();
-    } finally {
-      navigator.pop();
-    }
-  }
+  Future<T> _withSpinner<T>(String label, Future<T> Function() work) => withSpinner(context, label, work);
 
   Future<void> _deleteAccount() async {
     final ok = await _confirm(

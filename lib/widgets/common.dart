@@ -155,6 +155,37 @@ String formatMinutes(int minutes) {
   return m == 0 ? '${h}h' : '${h}h ${m}m';
 }
 
+/// A spinner that can't be dismissed (not even with Back) while [work] runs, so nothing else can be tapped
+/// and it's clear something is happening.
+Future<T> withSpinner<T>(BuildContext context, String label, Future<T> Function() work) async {
+  final navigator = Navigator.of(context, rootNavigator: true);
+  showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    useRootNavigator: true,
+    builder: (_) => PopScope(
+      canPop: false,
+      child: Center(
+        child: Card(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const CircularProgressIndicator(),
+              const SizedBox(height: 16),
+              Text(label),
+            ]),
+          ),
+        ),
+      ),
+    ),
+  );
+  try {
+    return await work();
+  } finally {
+    navigator.pop();
+  }
+}
+
 void showSnack(BuildContext context, String message) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
