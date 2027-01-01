@@ -75,7 +75,7 @@ class _AccountSectionState extends ConsumerState<AccountSection> {
               leading: Text(profile?.avatar ?? '🙂', style: const TextStyle(fontSize: 26)),
               title: Text(profile?.name ?? 'Set a nickname'),
               subtitle: Text(user.email ?? 'Google account'),
-              trailing: const Icon(Icons.edit_rounded),
+              trailing: Icon(Icons.edit_rounded, color: context.accent),
               onTap: () => _editProfile(profile),
             ),
           _ProStrip(isPro: ref.watch(isProProvider)),
