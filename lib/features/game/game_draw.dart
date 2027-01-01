@@ -564,7 +564,7 @@ class GamePainter extends CustomPainter {
 
     if (high) {
       final pulse = 0.72 + 0.28 * math.sin(g.elapsed * 9);
-      drawGameText(c, danger ? 'BRAIN OVERHEATING — STAY FRESH!' : 'FEED SURGE — RESIST THE GLOW!', g.w / 2, topY + hudH + 18 * s,
+      drawGameText(c, danger ? 'BRAIN OVERHEATING! STAY FRESH!' : 'FEED SURGE! RESIST THE GLOW!', g.w / 2, topY + hudH + 18 * s,
           size: 13 * s, color: const Color(0xFFFF4678).withValues(alpha: pulse), maxWidth: g.w - 24);
     }
   }

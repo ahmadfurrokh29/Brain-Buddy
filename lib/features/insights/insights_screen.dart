@@ -264,8 +264,8 @@ class _Period {
         final sameMonth = start.month == end.month;
         final year = end.year == today.year ? '' : ' ${end.year}';
         return sameMonth
-            ? '${start.day} – ${DateFormat('d MMM').format(end)}$year'
-            : '${DateFormat('d MMM').format(start)} – ${DateFormat('d MMM').format(end)}$year';
+            ? '${start.day} to ${DateFormat('d MMM').format(end)}$year'
+            : '${DateFormat('d MMM').format(start)} to ${DateFormat('d MMM').format(end)}$year';
       case _Range.month:
         return DateFormat(start.year == today.year ? 'MMMM' : 'MMMM yyyy').format(start);
     }
@@ -462,7 +462,7 @@ class _HourChart extends StatelessWidget {
             fitInsideVertically: true,
             fitInsideHorizontally: true,
             getTooltipItem: (group, _, rod, _) => BarTooltipItem(
-              '${day.hours[group.x]} reels\n${_hourName(group.x)} – ${_hourName(group.x + 1)}',
+              '${day.hours[group.x]} reels\n${_hourName(group.x)} to ${_hourName(group.x + 1)}',
               const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
             ),
           ),

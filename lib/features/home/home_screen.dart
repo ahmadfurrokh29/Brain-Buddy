@@ -189,7 +189,7 @@ class _TrackingPill extends StatelessWidget {
     if (status!.healthy) {
       return const StatusPill(label: 'On', color: BB.mintDark, icon: Icons.circle, compact: true);
     }
-    return StatusPill(label: 'Off — fix', color: BB.coral, icon: Icons.error_rounded, compact: true, onTap: () => context.push('/doctor'));
+    return StatusPill(label: 'Off, tap to fix', color: BB.coral, icon: Icons.error_rounded, compact: true, onTap: () => context.push('/doctor'));
   }
 }
 
@@ -295,7 +295,7 @@ class _PauseButton extends ConsumerWidget {
       return OutlinedButton.icon(
         onPressed: () => ref.read(configProvider.notifier).pause(0),
         icon: const Icon(Icons.play_arrow_rounded),
-        label: Text('Paused until ${TimeOfDay.fromDateTime(until).format(context)} — Resume'),
+        label: Text('Paused until ${TimeOfDay.fromDateTime(until).format(context)} · Resume'),
       );
     }
     return OutlinedButton.icon(
@@ -321,7 +321,7 @@ Future<void> showPauseSheet(BuildContext context, WidgetRef ref) async {
           Padding(
             padding: EdgeInsets.fromLTRB(24, 0, 24, 8),
             child: Text(
-              'Pause counting for a while — handy when a banking app asks you to turn off accessibility apps.',
+              'Pause counting for a while. Handy when a banking app asks you to turn off accessibility apps.',
               textAlign: TextAlign.center,
               style: TextStyle(color: context.muted),
             ),

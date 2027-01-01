@@ -62,7 +62,7 @@ class _SignInState extends ConsumerState<_SignIn> {
       const SizedBox(height: 12),
       Text('Scroll less, together', style: t.headlineSmall, textAlign: TextAlign.center),
       const SizedBox(height: 8),
-      Text('Make a squad with 2–8 friends. Each week, whoever watches the fewest reels wins.',
+      Text('Make a squad with 2 to 8 friends. Each week, whoever watches the fewest reels wins.',
           style: t.bodyLarge?.copyWith(color: context.muted), textAlign: TextAlign.center),
       const SizedBox(height: 24),
       FilledButton.icon(

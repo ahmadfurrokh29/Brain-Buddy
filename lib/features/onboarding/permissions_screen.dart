@@ -113,7 +113,7 @@ class _PermissionsScreenState extends ConsumerState<PermissionsScreen> with Widg
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             FilledButton(
               onPressed: (status?.accessibility ?? false) ? _finish : null,
-              child: const Text('All done — start Brain Bean'),
+              child: const Text('All done, start Brain Bean'),
             ),
             TextButton(onPressed: _finish, child: const Text('Skip for now')),
           ]),
@@ -204,7 +204,7 @@ class _AccessibilityDisclosure extends StatelessWidget {
           Text('On the next screen tap "Brain Bean reel counter" (it may be under "Installed apps" or "Downloaded apps") and switch it on.',
               style: t.bodySmall?.copyWith(color: context.muted)),
           const SizedBox(height: 16),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('I agree — open settings')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('I agree, open settings')),
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Center(child: Text('Not now'))),
         ]),
       ),

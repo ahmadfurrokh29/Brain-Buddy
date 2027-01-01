@@ -89,7 +89,7 @@ class _SetupAppsScreenState extends ConsumerState<SetupAppsScreen> {
                     child: const Row(children: [
                       Icon(Icons.lightbulb_rounded, color: Color(0xFFE0A800), size: 20),
                       SizedBox(width: 8),
-                      Expanded(child: Text('Most people start with 30–50 and lower it later.')),
+                      Expanded(child: Text('Most people start with 30 to 50 and lower it later.')),
                     ]),
                   ),
                 ]),

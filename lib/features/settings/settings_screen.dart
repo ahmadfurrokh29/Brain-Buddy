@@ -95,7 +95,7 @@ class _SettingsBody extends ConsumerWidget {
           ListTile(
             enabled: !managed,
             leading: const Icon(Icons.pause_circle_outline_rounded),
-            title: Text(c.isPaused ? 'Tracking paused — tap to resume' : 'Pause tracking'),
+            title: Text(c.isPaused ? 'Tracking paused. Tap to resume' : 'Pause tracking'),
             onTap: () => c.isPaused ? cfg.pause(0) : showPauseSheet(context, ref),
           ),
         ]),

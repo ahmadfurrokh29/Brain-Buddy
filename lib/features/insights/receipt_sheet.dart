@@ -136,7 +136,7 @@ class ReceiptCard extends StatelessWidget {
     final big = GoogleFonts.fredoka(color: BB.ink, fontSize: 34, fontWeight: FontWeight.w600);
     final range = r.week.isEmpty
         ? ''
-        : '${DateFormat('d MMM').format(r.week.first.date)} – ${DateFormat('d MMM yyyy').format(r.week.last.date)}';
+        : '${DateFormat('d MMM').format(r.week.first.date)} to ${DateFormat('d MMM yyyy').format(r.week.last.date)}';
     final change = r.changePercent;
 
     Widget line(String label, String value, {Color? color}) => Padding(

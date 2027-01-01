@@ -294,7 +294,7 @@ class _MemberRow extends StatelessWidget {
       subtitle: Text(synced ? 'Today ${m.todayWatched} · $ago' : 'No reels counted this week yet'),
       trailing: Row(mainAxisSize: MainAxisSize.min, children: [
         Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
-          Text(synced ? '${m.weekWatched}' : '–', style: Theme.of(context).textTheme.titleLarge),
+          Text(synced ? '${m.weekWatched}' : '·', style: Theme.of(context).textTheme.titleLarge),
           if (gameBest != null)
             Text('🎮 ${GameRules.formatTime(gameBest!.toDouble())}', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: context.muted)),
         ]),

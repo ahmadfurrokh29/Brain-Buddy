@@ -98,7 +98,7 @@ class _ScheduleTile extends StatelessWidget {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(s.name, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-              Text('${_time(context, s.start)} – ${_time(context, s.end)} · ${_days(s.days)}', style: TextStyle(color: context.muted)),
+              Text('${_time(context, s.start)} to ${_time(context, s.end)} · ${_days(s.days)}', style: TextStyle(color: context.muted)),
               if (active) const Text('Running now', style: TextStyle(color: BB.coral, fontWeight: FontWeight.w800, fontSize: 12)),
             ]),
           ),
