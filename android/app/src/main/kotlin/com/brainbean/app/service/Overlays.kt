@@ -27,6 +27,7 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import com.brainbean.app.core.Config
 import com.brainbean.app.core.Mood
@@ -309,8 +310,12 @@ class Overlays(private val ctx: Context) {
                     left--
                     main.postDelayed(this, 1000)
                 } else {
-                    // The breathing circle is only for the wait; afterwards the buttons need the room.
+                    // The breathing is only for the wait.
                     parts.breath?.visibility = View.GONE
+                    breathing?.cancel()
+                    breathing = null
+                    parts.brain.scaleX = 1f
+                    parts.brain.scaleY = 1f
                     countdown.text = "Still want more? Tell yourself why."
                     ask.visibility = View.VISIBLE
                 }
@@ -468,34 +473,37 @@ class Overlays(private val ctx: Context) {
 
     private fun lockScreen(mood: Mood, title: String, message: String, breathing: Boolean): LockParts {
         val root = column(MINT_LIGHT)
+        root.setPadding(dp(28), dp(24), dp(28), dp(24))
+        // On a breathing lock the brain itself breathes: it swells as you breathe in and shrinks as you breathe out.
         val brain = BrainView(ctx).apply { this.mood = mood }
-        root.addView(brain, LinearLayout.LayoutParams(dp(120), dp(120)))
-        root.addView(text(title, 26f, bold = true).withTop(12))
-        val messageView = text(message, 16f, color = GREY).withTop(8)
-        root.addView(messageView)
+        root.addView(brain, LinearLayout.LayoutParams(dp(if (breathing) 140 else 120), dp(if (breathing) 140 else 120)))
         var breath: View? = null
         if (breathing) {
-            val circleBox = FrameLayout(ctx)
-            val circle = View(ctx).apply {
-                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(MINT) }
-                alpha = 0.85f
-            }
-            circleBox.addView(circle, FrameLayout.LayoutParams(dp(130), dp(130), Gravity.CENTER))
-            val label = text("Breathe in…", 17f, bold = true, color = Color.WHITE)
-            circleBox.addView(label, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
-            root.addView(circleBox, LinearLayout.LayoutParams(dp(170), dp(170)).apply { topMargin = dp(20); bottomMargin = dp(20) })
-            startBreathing(circle, label)
-            breath = circleBox
-        } else {
-            root.addView(View(ctx), LinearLayout.LayoutParams(1, dp(36)))
+            val label = text("Breathe in\u2026", 17f, bold = true, color = MINT_DARK).withTop(6)
+            root.addView(label)
+            startBreathing(brain, label)
+            breath = label
         }
+        root.addView(text(title, 26f, bold = true).withTop(if (breathing) 16 else 12))
+        val messageView = text(message, 16f, color = GREY).withTop(8)
+        root.addView(messageView)
+        root.addView(View(ctx), LinearLayout.LayoutParams(1, dp(28)))
         val actions = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             visibility = View.INVISIBLE
         }
         root.addView(actions)
-        // The ✕ shows once the reels behind the lock are closed (see lockAway).
+        // Small phones (or large text): everything scrolls instead of the last buttons hiding under the screen's edge.
+        val scroller = ScrollView(ctx).apply {
+            isFillViewport = true
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            setBackgroundColor(MINT_LIGHT)
+            defaultFocusHighlightEnabled = false
+        }
+        scroller.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        // The \u2715 shows once the reels behind the lock are closed (see lockAway).
         val close = text("\u2715", 22f, color = GREY).apply {
             contentDescription = "Close"
             setPadding(dp(14), dp(10), dp(14), dp(10))
@@ -503,25 +511,27 @@ class Overlays(private val ctx: Context) {
             defaultFocusHighlightEnabled = false
         }
         val frame = LockFrame().apply { defaultFocusHighlightEnabled = false }
-        frame.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        frame.addView(scroller, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         frame.addView(close, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END))
         return LockParts(frame, actions, brain, messageView, breath, close)
     }
 
-    private fun startBreathing(circle: View, label: TextView) {
+    /** 4 s in, 4 s out: the brain grows while breathing in and shrinks while breathing out. */
+    private fun startBreathing(brain: View, label: TextView) {
         var inhale = true
         breathing = ObjectAnimator.ofPropertyValuesHolder(
-            circle,
-            PropertyValuesHolder.ofFloat(View.SCALE_X, 0.65f, 1f),
-            PropertyValuesHolder.ofFloat(View.SCALE_Y, 0.65f, 1f),
+            brain,
+            PropertyValuesHolder.ofFloat(View.SCALE_X, 0.78f, 1.05f),
+            PropertyValuesHolder.ofFloat(View.SCALE_Y, 0.78f, 1.05f),
         ).apply {
             duration = 4000
+            interpolator = android.view.animation.AccelerateDecelerateInterpolator()
             repeatCount = ValueAnimator.INFINITE
             repeatMode = ValueAnimator.REVERSE
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationRepeat(animation: Animator) {
                     inhale = !inhale
-                    label.text = if (inhale) "Breathe in…" else "Breathe out…"
+                    label.text = if (inhale) "Breathe in\u2026" else "Breathe out\u2026"
                 }
             })
             start()
@@ -647,6 +657,7 @@ class Overlays(private val ctx: Context) {
     companion object {
         val MINT = Color.parseColor("#2EC4A6")
         val MINT_LIGHT = Color.parseColor("#E3F8F3")
+        val MINT_DARK = Color.parseColor("#1E9E85")
         val CORAL = Color.parseColor("#FF6B6B")
         val INK = Color.parseColor("#1B2430")
         val GREY = Color.parseColor("#5B6573")
