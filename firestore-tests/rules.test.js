@@ -79,6 +79,16 @@ describe('squads', () => {
     await assertFails(updateDoc(doc(db('a'), 'squads/s1'), { name: 'x'.repeat(31) }));
     await assertFails(updateDoc(doc(db('a'), 'squads/s1'), { pro: true }));
   });
+  test('a squad can start with a mascot, and only a real mascot id', async () => {
+    await assertSucceeds(setDoc(doc(db('a'), 'squads/s2'), { name: 'Crew', code: 'C', ownerUid: 'a', memberUids: ['a'], createdAt: serverTimestamp(), icon: 'champ' }));
+    await assertFails(setDoc(doc(db('a'), 'squads/s3'), { name: 'Crew', code: 'C', ownerUid: 'a', memberUids: ['a'], createdAt: serverTimestamp(), icon: '<script>' }));
+  });
+  test('only the owner changes the mascot', async () => {
+    await makeSquad('a', ['a', 'b']);
+    await assertSucceeds(updateDoc(doc(db('a'), 'squads/s1'), { icon: 'cool' }));
+    await assertFails(updateDoc(doc(db('b'), 'squads/s1'), { icon: 'party' }));
+    await assertFails(updateDoc(doc(db('a'), 'squads/s1'), { icon: 'x'.repeat(40) }));
+  });
   test('the squad can\'t be handed to someone outside it', async () => {
     await makeSquad('a', ['a', 'b']);
     await assertFails(updateDoc(doc(db('a'), 'squads/s1'), { ownerUid: 'x' }));

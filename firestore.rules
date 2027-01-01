@@ -38,6 +38,11 @@ service cloud.firestore {
       return text(v, 30) && v.size() > 0;
     }
     // A field that is either missing or passes [ok].
+    // A squad's mascot: one of the app's Brain Bean mascot ids ("champ", "cool"…).
+    function squadIcon(v) {
+      return v is string && v.matches('^[a-z]{1,16}$');
+    }
+
     function optional(d, key, ok) {
       return !(key in d) || ok;
     }
@@ -91,22 +96,24 @@ service cloud.firestore {
       allow read: if signedIn();
 
       allow create: if signedIn()
-        && request.resource.data.keys().hasOnly(['name', 'code', 'ownerUid', 'memberUids', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['name', 'code', 'ownerUid', 'memberUids', 'createdAt', 'icon'])
+        && optional(request.resource.data, 'icon', squadIcon(request.resource.data.get('icon', '')))
         && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.memberUids == [request.auth.uid]
         && squadName(request.resource.data.name)
         && text(request.resource.data.code, 12)
         && request.resource.data.createdAt == request.time;
 
-      // Members can only add or remove themselves. The owner can also rename the squad, remove others and
-      // hand the squad to another member, but can't put anyone else in it.
+      // Members can only add or remove themselves. The owner can also rename the squad, change its mascot,
+      // remove others and hand the squad to another member, but can't put anyone else in it.
       allow update: if signedIn() && request.resource.data.memberUids.size() <= 8 && (
         (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberUids'])
           && (request.resource.data.memberUids.toSet().difference(resource.data.memberUids.toSet()) == [request.auth.uid].toSet()
               || resource.data.memberUids.toSet().difference(request.resource.data.memberUids.toSet()) == [request.auth.uid].toSet()))
         || (resource.data.ownerUid == request.auth.uid
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'memberUids', 'ownerUid'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'memberUids', 'ownerUid', 'icon'])
           && squadName(request.resource.data.name)
+          && optional(request.resource.data, 'icon', squadIcon(request.resource.data.get('icon', '')))
           && request.resource.data.ownerUid in request.resource.data.memberUids
           && request.resource.data.memberUids.toSet().difference(resource.data.memberUids.toSet()).size() == 0)
       );

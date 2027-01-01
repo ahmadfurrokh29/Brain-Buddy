@@ -78,6 +78,46 @@ class _BrainBuddyState extends State<BrainBuddy> with TickerProviderStateMixin {
   }
 }
 
+// Lobes as (x, y, radius) in a 0..1 box. Together they make the brain's bumpy outline.
+const _lobes = [
+  [0.30, 0.36, 0.18],
+  [0.50, 0.29, 0.20],
+  [0.70, 0.36, 0.18],
+  [0.22, 0.53, 0.17],
+  [0.78, 0.53, 0.17],
+  [0.38, 0.63, 0.19],
+  [0.62, 0.63, 0.19],
+  [0.50, 0.50, 0.24],
+];
+
+/// The brain's bumpy outline in an [s] × [s] box. Shared by the mascot and the squad mascots.
+Path brainBodyPath(double s) {
+  Path? path;
+  for (final l in _lobes) {
+    final p = Path()..addOval(Rect.fromCircle(center: Offset(l[0] * s, l[1] * s), radius: l[2] * s));
+    path = path == null ? p : Path.combine(PathOperation.union, path, p);
+  }
+  return path!;
+}
+
+/// The middle line and curly folds, in the outline's colour.
+void drawBrainFolds(Canvas canvas, double s, Color outline) {
+  final fold = Paint()
+    ..color = outline.withValues(alpha: 0.55)
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round
+    ..strokeWidth = s * 0.014;
+  canvas.drawLine(Offset(s * 0.5, s * 0.14), Offset(s * 0.5, s * 0.33), fold);
+  void arc(double x, double y, double r, double start, double sweep) =>
+      canvas.drawArc(Rect.fromCircle(center: Offset(x * s, y * s), radius: r * s), start, sweep, false, fold);
+  arc(0.30, 0.30, 0.07, math.pi * 1.1, math.pi * 0.8);
+  arc(0.70, 0.30, 0.07, math.pi * 1.1, math.pi * 0.8);
+  arc(0.17, 0.52, 0.06, math.pi * 1.5, math.pi * 0.7);
+  arc(0.83, 0.52, 0.06, math.pi * 0.8, math.pi * 0.7);
+  arc(0.36, 0.76, 0.06, math.pi * 1.8, math.pi * 0.6);
+  arc(0.64, 0.76, 0.06, math.pi * 0.6, math.pi * 0.6);
+}
+
 class _BrainPainter extends CustomPainter {
   final Mood mood;
   final double bob;
@@ -86,18 +126,6 @@ class _BrainPainter extends CustomPainter {
   final bool glow;
 
   _BrainPainter({required this.mood, required this.bob, required this.blink, required this.wobble, required this.glow});
-
-  // Lobes as (x, y, radius) in a 0..1 box. Together they make the brain's bumpy outline.
-  static const _lobes = [
-    [0.30, 0.36, 0.18],
-    [0.50, 0.29, 0.20],
-    [0.70, 0.36, 0.18],
-    [0.22, 0.53, 0.17],
-    [0.78, 0.53, 0.17],
-    [0.38, 0.63, 0.19],
-    [0.62, 0.63, 0.19],
-    [0.50, 0.50, 0.24],
-  ];
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -117,7 +145,7 @@ class _BrainPainter extends CustomPainter {
     canvas.scale(1 + wobble, (1 - wobble) * (melted ? 0.9 : 1));
     canvas.translate(-s / 2, -s / 2);
 
-    final body = _bodyPath(s);
+    final body = brainBodyPath(s);
     canvas.drawShadow(body, Colors.black26, 6, false);
     canvas.drawPath(
       body,
@@ -134,18 +162,9 @@ class _BrainPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = s * 0.018);
 
-    _folds(canvas, s);
+    drawBrainFolds(canvas, s, mood.brainOutline);
     _face(canvas, s);
     canvas.restore();
-  }
-
-  Path _bodyPath(double s) {
-    Path? path;
-    for (final l in _lobes) {
-      final p = Path()..addOval(Rect.fromCircle(center: Offset(l[0] * s, l[1] * s), radius: l[2] * s));
-      path = path == null ? p : Path.combine(PathOperation.union, path, p);
-    }
-    return path!;
   }
 
   void _drips(Canvas canvas, double s) {
@@ -159,25 +178,6 @@ class _BrainPainter extends CustomPainter {
       canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(x - w / 2, y - h * 0.3, w, h), Radius.circular(w / 2)), paint);
       canvas.drawCircle(Offset(x, y + h * 0.7 - w / 2), w * 0.62, paint);
     }
-  }
-
-  void _folds(Canvas canvas, double s) {
-    final fold = Paint()
-      ..color = mood.brainOutline.withValues(alpha: 0.55)
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeWidth = s * 0.014;
-    // Middle line between the two halves.
-    canvas.drawLine(Offset(s * 0.5, s * 0.14), Offset(s * 0.5, s * 0.33), fold);
-    // A few curly folds.
-    void arc(double x, double y, double r, double start, double sweep) =>
-        canvas.drawArc(Rect.fromCircle(center: Offset(x * s, y * s), radius: r * s), start, sweep, false, fold);
-    arc(0.30, 0.30, 0.07, math.pi * 1.1, math.pi * 0.8);
-    arc(0.70, 0.30, 0.07, math.pi * 1.1, math.pi * 0.8);
-    arc(0.17, 0.52, 0.06, math.pi * 1.5, math.pi * 0.7);
-    arc(0.83, 0.52, 0.06, math.pi * 0.8, math.pi * 0.7);
-    arc(0.36, 0.76, 0.06, math.pi * 1.8, math.pi * 0.6);
-    arc(0.64, 0.76, 0.06, math.pi * 0.6, math.pi * 0.6);
   }
 
   void _face(Canvas canvas, double s) {

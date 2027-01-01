@@ -11,6 +11,7 @@ import '../../core/squads.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/skeleton.dart';
+import '../../widgets/squad_mascot.dart';
 import '../game/game_rules.dart';
 
 /// One squad: weekly leaderboard (fewest reels wins), last week's winner, invite code.
@@ -38,7 +39,10 @@ class _SquadDetailScreenState extends ConsumerState<SquadDetailScreen> {
     final s = squad.value;
     return Scaffold(
       appBar: AppBar(
-        title: Text(s?.name ?? 'Squad'),
+        title: Row(children: [
+          if (mascotById(s?.icon) case final m?) ...[MascotIcon(mascot: m, size: 32), const SizedBox(width: 8)],
+          Flexible(child: Text(s?.name ?? 'Squad', overflow: TextOverflow.ellipsis)),
+        ]),
         actions: [
           if (s != null)
             PopupMenuButton<String>(
@@ -49,10 +53,12 @@ class _SquadDetailScreenState extends ConsumerState<SquadDetailScreen> {
               onSelected: (v) => switch (v) {
                 'leave' => _leave(s),
                 'delete' => _delete(s),
+                'mascot' => _changeMascot(s),
                 _ => _rename(s),
               },
               itemBuilder: (_) => [
                 if (s.ownerUid == uid) const PopupMenuItem(value: 'rename', child: Text('Rename squad')),
+                if (s.ownerUid == uid) const PopupMenuItem(value: 'mascot', child: Text('Change mascot')),
                 const PopupMenuItem(value: 'leave', child: Text('Leave squad', style: TextStyle(color: BB.coral))),
                 if (s.ownerUid == uid)
                   const PopupMenuItem(
@@ -118,6 +124,16 @@ class _SquadDetailScreenState extends ConsumerState<SquadDetailScreen> {
       context.pop();
     } catch (_) {
       if (mounted) showSnack(context, 'Could not delete the squad. Check your internet.');
+    }
+  }
+
+  Future<void> _changeMascot(Squad s) async {
+    final icon = await pickMascot(context, current: s.icon, action: 'Save');
+    if (icon == null || icon == s.icon || !mounted) return;
+    try {
+      await ref.read(squadsRepoProvider).setIcon(s, icon);
+    } catch (_) {
+      if (mounted) showSnack(context, 'Could not change the mascot. Check your internet.');
     }
   }
 

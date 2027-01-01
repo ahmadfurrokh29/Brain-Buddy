@@ -31,7 +31,17 @@ class Squad {
   final String ownerUid;
   final List<String> memberUids;
 
-  const Squad({required this.id, required this.name, required this.code, required this.ownerUid, required this.memberUids});
+  /// The squad's Brain Bean mascot id (see kSquadMascots), or null for squads made before mascots.
+  final String? icon;
+
+  const Squad({
+    required this.id,
+    required this.name,
+    required this.code,
+    required this.ownerUid,
+    required this.memberUids,
+    this.icon,
+  });
 
   factory Squad.fromDoc(DocumentSnapshot<Map<String, dynamic>> d) {
     final m = d.data() ?? const {};
@@ -41,6 +51,7 @@ class Squad {
       code: m['code'] as String? ?? '',
       ownerUid: m['ownerUid'] as String? ?? '',
       memberUids: ((m['memberUids'] as List?) ?? const []).cast<String>(),
+      icon: m['icon'] as String?,
     );
   }
 }
@@ -236,18 +247,25 @@ class SquadsRepo {
     return (n.count ?? 0) >= kMaxSquadsPerUser;
   }
 
-  Future<Squad> create(String name, Profile me) async {
+  Future<Squad> create(String name, Profile me, {String? icon}) async {
     final uid = user!.uid;
     if (await _atSquadLimit(uid)) throw _tooManySquads;
     final ref = db.collection('squads').doc();
     final code = await _freeCode();
     final batch = db.batch()
-      ..set(ref, {'name': name, 'code': code, 'ownerUid': uid, 'memberUids': [uid], 'createdAt': FieldValue.serverTimestamp()})
+      ..set(ref, {
+        'name': name,
+        'code': code,
+        'ownerUid': uid,
+        'memberUids': [uid],
+        'createdAt': FieldValue.serverTimestamp(),
+        'icon': ?icon,
+      })
       ..set(db.collection('codes').doc(code), {'squadId': ref.id})
       ..set(ref.collection('members').doc(uid), {'name': me.name, 'avatar': me.avatar});
     await batch.commit();
     await _afterChange();
-    return Squad(id: ref.id, name: name, code: code, ownerUid: uid, memberUids: [uid]);
+    return Squad(id: ref.id, name: name, code: code, ownerUid: uid, memberUids: [uid], icon: icon);
   }
 
   /// Joins with an invite code. Throws [SquadException] with a friendly message on problems.
@@ -313,6 +331,9 @@ class SquadsRepo {
   }
 
   Future<void> rename(Squad s, String name) => db.collection('squads').doc(s.id).update({'name': name});
+
+  /// The owner picks the squad's mascot.
+  Future<void> setIcon(Squad s, String icon) => db.collection('squads').doc(s.id).update({'icon': icon});
 
   /// Settings → Sign out: uploads the latest counts, signs out, then clears this phone so the next account
   /// starts empty (signing in again restores everything). Returns false, changing nothing, if the upload

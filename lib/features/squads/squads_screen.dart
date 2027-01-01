@@ -8,6 +8,7 @@ import '../../theme/app_theme.dart';
 import '../../widgets/brain_buddy.dart';
 import '../../widgets/common.dart';
 import '../../widgets/skeleton.dart';
+import '../../widgets/squad_mascot.dart';
 import '../onboarding/sign_in_screen.dart' show signInWithGoogleFlow;
 
 /// Squads tab: sign in, set a nickname, then create or join squads.
@@ -218,8 +219,10 @@ class _SquadList extends ConsumerWidget {
   Future<void> _create(BuildContext context, WidgetRef ref) async {
     final name = await _ask(context, 'Name your squad', 'e.g. The Detox Club', maxLength: 30);
     if (name == null || !context.mounted) return;
+    final icon = await pickMascot(context, action: 'Create squad');
+    if (icon == null || !context.mounted) return;
     try {
-      final s = await withSpinner(context, 'Creating squad…', () => ref.read(squadsRepoProvider).create(name, me));
+      final s = await withSpinner(context, 'Creating squad…', () => ref.read(squadsRepoProvider).create(name, me, icon: icon));
       if (context.mounted) context.push('/squads/${s.id}');
     } catch (e) {
       if (context.mounted) showSnack(context, '$e');
@@ -278,11 +281,7 @@ class _SquadCard extends ConsumerWidget {
     return BBCard(
       onTap: () => context.push('/squads/${squad.id}'),
       child: Row(children: [
-        CircleAvatar(
-          radius: 24,
-          backgroundColor: BB.mintLight,
-          child: Text(ranked.isEmpty ? '👥' : ranked.first.avatar, style: const TextStyle(fontSize: 22)),
-        ),
+        SquadBadge(squad: squad, fallback: ranked.isEmpty ? '👥' : ranked.first.avatar),
         const SizedBox(width: 12),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -304,6 +303,26 @@ class _SquadCard extends ConsumerWidget {
         ),
         const Icon(Icons.chevron_right_rounded),
       ]),
+    );
+  }
+}
+
+/// A squad's picture: its mascot, or (for squads made before mascots) [fallback], the leader's avatar.
+class SquadBadge extends StatelessWidget {
+  final Squad squad;
+  final String fallback;
+  final double radius;
+  const SquadBadge({super.key, required this.squad, required this.fallback, this.radius = 24});
+
+  @override
+  Widget build(BuildContext context) {
+    final mascot = mascotById(squad.icon);
+    return CircleAvatar(
+      radius: radius,
+      backgroundColor: BB.mintLight,
+      child: mascot != null
+          ? MascotIcon(mascot: mascot, size: radius * 1.7)
+          : Text(fallback, style: TextStyle(fontSize: radius * 0.92)),
     );
   }
 }
