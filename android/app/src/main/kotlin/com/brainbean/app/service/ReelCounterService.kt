@@ -122,6 +122,7 @@ class ReelCounterService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        backToAppIfAsked()
         config = Config(this)
         db = Db.get(this)
         overlays = Overlays(this)
@@ -1122,6 +1123,22 @@ class ReelCounterService : AccessibilityService() {
         )
     }
 
+    /**
+     * The counter was just switched on from the page Brain Bean opened: bring Brain Bean back to the front
+     * (where the user was, e.g. the setup screen), instead of leaving them to press Back out of Settings.
+     */
+    private fun backToAppIfAsked() = safe("backToApp") {
+        val prefs = getSharedPreferences(RETURN_PREFS, Context.MODE_PRIVATE)
+        val askedAt = prefs.getLong(RETURN_AT, 0L)
+        if (askedAt == 0L) return@safe
+        prefs.edit().remove(RETURN_AT).apply()
+        if (System.currentTimeMillis() - askedAt !in 0..RETURN_WINDOW_MS) return@safe
+        startActivity(
+            Intent(this, com.brainbean.app.MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
+        )
+    }
+
     /** The user left the reels (Home, "Close app", screen off): don't re-enter that app while it closes. */
     private fun leaveOnPurpose() {
         leftPkg = reelsPkg ?: leftPkg
@@ -1248,6 +1265,17 @@ class ReelCounterService : AccessibilityService() {
         private const val MAX_TEXT_DELAY_MS = 4000L
         /** A text seen on this many different reels is treated as a button/label, not reel content. */
         private const val CHROME_MIN_REELS = 3
+
+        private const val RETURN_PREFS = "bb_return"
+        private const val RETURN_AT = "askedAt"
+        /** How long after opening Settings switching the counter on still brings Brain Bean back. */
+        private const val RETURN_WINDOW_MS = 10 * 60 * 1000L
+
+        /** Brain Bean just opened the accessibility page: once the counter is on, come back to the app. */
+        fun returnToAppWhenOn(ctx: Context) {
+            ctx.getSharedPreferences(RETURN_PREFS, Context.MODE_PRIVATE).edit()
+                .putLong(RETURN_AT, System.currentTimeMillis()).apply()
+        }
 
         @Volatile var instance: ReelCounterService? = null
             private set

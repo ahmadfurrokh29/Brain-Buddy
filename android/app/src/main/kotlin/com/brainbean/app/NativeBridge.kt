@@ -210,7 +210,11 @@ class NativeBridge(private val activity: Activity, messenger: BinaryMessenger) {
             afterDataChange()
             true
         }
-        "openAccessibilitySettings" -> open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        "openAccessibilitySettings" -> {
+            // As soon as the counter is switched on, it brings Brain Bean back (see ReelCounterService).
+            ReelCounterService.returnToAppWhenOn(activity)
+            open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
         "openBatterySettings" -> requestBatteryExemption()
         "openAppSettings" -> {
             // Background activity has to be allowed on App info: let it through while it's restricted.
