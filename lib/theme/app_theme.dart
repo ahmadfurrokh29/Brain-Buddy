@@ -26,6 +26,9 @@ extension ThemeColors on BuildContext {
 
   /// Secondary text: dark grey on light backgrounds, light grey on dark ones.
   Color get muted => isDark ? BB.greyOnDark : BB.grey;
+
+  /// The app's green for text and small icons: brighter on dark backgrounds, deeper on light ones.
+  Color get accent => isDark ? BB.mint : BB.mintDark;
 }
 
 class AppTheme {

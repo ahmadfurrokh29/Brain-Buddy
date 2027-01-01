@@ -287,9 +287,19 @@ class _SquadCard extends ConsumerWidget {
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(squad.name, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-            Text('${squad.memberUids.length} ${squad.memberUids.length == 1 ? 'member' : 'members'}'
-                '${myRank > 0 && ranked.length > 1 ? ' · you\'re #$myRank this week' : ''}',
-                style: TextStyle(color: context.muted)),
+            Text.rich(
+              TextSpan(children: [
+                TextSpan(text: '${squad.memberUids.length} ${squad.memberUids.length == 1 ? 'member' : 'members'}'),
+                if (myRank > 0 && ranked.length > 1) ...[
+                  const TextSpan(text: ' · '),
+                  TextSpan(
+                    text: 'you\'re #$myRank this week',
+                    style: TextStyle(color: context.accent, fontWeight: FontWeight.w700),
+                  ),
+                ],
+              ]),
+              style: TextStyle(color: context.muted),
+            ),
           ]),
         ),
         const Icon(Icons.chevron_right_rounded),
