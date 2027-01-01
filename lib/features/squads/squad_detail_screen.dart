@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:share_plus/share_plus.dart';
@@ -173,22 +174,7 @@ class _Board extends ConsumerWidget {
           child: Text('Monday to today · scores update every 30 minutes',
               style: t.bodySmall?.copyWith(color: context.muted)),
         ),
-        BBCard(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Column(children: [
-            for (var i = 0; i < ranked.length; i++)
-              _MemberRow(
-                rank: i + 1,
-                m: ranked[i],
-                synced: ranked[i].weekKey == week,
-                gameBest: ranked[i].gameBestIn(week),
-                isMe: ranked[i].uid == myUid,
-                canRemove: squad.ownerUid == myUid && ranked[i].uid != myUid,
-                onRemove: () => ref.read(squadsRepoProvider).removeMember(squad, ranked[i].uid),
-                onNudge: ranked[i].uid == myUid || !nudgesAvailable ? null : () => _nudge(context, squad.id, ranked[i]),
-              ),
-          ]),
-        ),
+        _Leaderboard(squad: squad, ranked: ranked, week: week, myUid: myUid),
         const SectionTitle('Invite friends'),
         BBCard(
           child: Column(children: [
@@ -252,9 +238,55 @@ Future<void> _nudge(BuildContext context, String squadId, SquadMember m) async {
   });
 }
 
-class _MemberRow extends StatelessWidget {
-  final int rank;
+/// This week's standings: the top 3 on a podium (1st in the middle on the tallest step), everyone else in a
+/// list under it. Tap someone on the podium for their details and a nudge; list rows have the nudge on them.
+class _Leaderboard extends ConsumerWidget {
+  final Squad squad;
+  final List<SquadMember> ranked;
+  final String week;
+  final String? myUid;
+  const _Leaderboard({required this.squad, required this.ranked, required this.week, required this.myUid});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Only people with counts this week stand on the podium; the rest wait at the end of the list.
+    final synced = ranked.where((m) => m.weekKey == week).toList();
+    final podium = synced.take(3).toList();
+    final rest = ranked.where((m) => !podium.contains(m)).toList();
+    final latest = ranked.map((m) => m.updatedAt).whereType<DateTime>().fold<DateTime?>(
+        null, (a, b) => a == null || b.isAfter(a) ? b : a);
+
+    _Member info(SquadMember m) => _Member(
+          m: m,
+          rank: ranked.indexOf(m) + 1,
+          synced: m.weekKey == week,
+          gameBest: m.gameBestIn(week),
+          isMe: m.uid == myUid,
+          canRemove: squad.ownerUid == myUid && m.uid != myUid,
+          onRemove: () => ref.read(squadsRepoProvider).removeMember(squad, m.uid),
+          onNudge: m.uid == myUid || !nudgesAvailable ? null : () => _nudge(context, squad.id, m),
+        );
+
+    return BBCard(
+      padding: const EdgeInsets.fromLTRB(0, 16, 0, 12),
+      child: Column(children: [
+        if (podium.isNotEmpty) _Podium(members: [for (final m in podium) info(m)]),
+        if (podium.isNotEmpty && rest.isNotEmpty) const Divider(height: 24, indent: 16, endIndent: 16),
+        for (final m in rest) _MemberRow(info: info(m)),
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text(latest == null ? 'Not updated yet' : 'Updated ${_ago(DateTime.now().difference(latest))}',
+              style: TextStyle(fontSize: 12, color: context.muted)),
+        ),
+      ]),
+    );
+  }
+}
+
+/// Everything about one member that the podium, the list and the details sheet need.
+class _Member {
   final SquadMember m;
+  final int rank;
   final bool synced;
 
   /// Best Scroll Stopper time this week, in seconds.
@@ -263,65 +295,207 @@ class _MemberRow extends StatelessWidget {
   final bool canRemove;
   final VoidCallback onRemove;
   final VoidCallback? onNudge;
-  const _MemberRow({
-    this.onNudge,
-    required this.rank,
+  const _Member({
     required this.m,
+    required this.rank,
     required this.synced,
-    this.gameBest,
+    required this.gameBest,
     required this.isMe,
     required this.canRemove,
     required this.onRemove,
+    required this.onNudge,
   });
+
+  String get name => isMe ? 'You' : m.name;
+  String get reels => '${m.weekWatched} reels';
+  String get details => [
+        '${m.todayWatched} today',
+        if (gameBest != null) '🎮 best ${GameRules.formatTime(gameBest!.toDouble())}',
+      ].join(' · ');
+}
+
+const _medals = ['🥇', '🥈', '🥉'];
+
+class _Podium extends StatelessWidget {
+  final List<_Member> members;
+  const _Podium({required this.members});
+
+  // Step colours and heights for 1st, 2nd and 3rd.
+  static const _steps = [Color(0xFFFFD166), Color(0xFFDDE2E8), Color(0xFFEBB98E)];
+  static const _heights = [92.0, 66.0, 48.0];
 
   @override
   Widget build(BuildContext context) {
-    final updated = m.updatedAt;
-    final ago = updated == null ? 'not synced yet' : _ago(DateTime.now().difference(updated));
-    return ListTile(
-      onLongPress: canRemove ? () => _confirmRemove(context) : null,
-      leading: SizedBox(
-        width: 64,
-        child: Row(children: [
-          SizedBox(
-            width: 24,
-            child: Text(rank == 1 && synced ? '👑' : '$rank', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+    // Left to right: 2nd, 1st, 3rd. An empty place keeps 1st in the middle.
+    Widget place(int i) => Expanded(child: i < members.length ? _step(context, members[i], i) : const SizedBox());
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [place(1), place(0), place(2)]),
+    );
+  }
+
+  Widget _step(BuildContext context, _Member p, int i) {
+    final first = i == 0;
+    // The steps rise one after another: 3rd, then 2nd, then 1st; each person pops in after their step.
+    final delay = Duration(milliseconds: [240, 120, 0][i]);
+    final avatar = first ? 64.0 : 52.0;
+    return GestureDetector(
+      onTap: () => _showMember(context, p),
+      behavior: HitTestBehavior.opaque,
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Column(mainAxisSize: MainAxisSize.min, children: [
+          Text(_medals[i], style: TextStyle(fontSize: first ? 24 : 20)),
+          const SizedBox(height: 2),
+          Container(
+            width: avatar,
+            height: avatar,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: p.isMe ? BB.mint.withValues(alpha: 0.22) : BB.mintLight.withValues(alpha: 0.6),
+              border: p.isMe ? Border.all(color: BB.mint, width: 2.5) : null,
+            ),
+            child: Text(p.m.avatar, style: TextStyle(fontSize: avatar * 0.52)),
           ),
-          Text(m.avatar, style: const TextStyle(fontSize: 26)),
-        ]),
-      ),
-      title: Text('${m.name}${isMe ? ' (you)' : ''}', style: TextStyle(fontWeight: isMe ? FontWeight.w900 : FontWeight.w700)),
-      subtitle: Text(synced ? 'Today ${m.todayWatched} · $ago' : 'No reels counted this week yet'),
-      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-        Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
-          Text(synced ? '${m.weekWatched}' : '·', style: Theme.of(context).textTheme.titleLarge),
-          if (gameBest != null)
-            Text('🎮 ${GameRules.formatTime(gameBest!.toDouble())}', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: context.muted)),
-        ]),
-        if (onNudge != null)
-          IconButton(tooltip: 'Nudge ${m.name}', onPressed: onNudge, icon: const Text('👋', style: TextStyle(fontSize: 20))),
+          const SizedBox(height: 6),
+          Text(p.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontWeight: p.isMe ? FontWeight.w900 : FontWeight.w800, fontSize: first ? 16 : 14)),
+          Text(p.reels, maxLines: 1, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: context.muted)),
+          const SizedBox(height: 8),
+        ])
+            .animate()
+            .fadeIn(delay: delay + 280.ms, duration: 250.ms)
+            .scale(begin: const Offset(0.6, 0.6), delay: delay + 280.ms, duration: 350.ms, curve: Curves.easeOutBack),
+        Container(
+          height: _heights[i],
+          margin: const EdgeInsets.symmetric(horizontal: 3),
+          alignment: Alignment.topCenter,
+          padding: const EdgeInsets.only(top: 8),
+          decoration: BoxDecoration(
+            color: _steps[i],
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
+          ),
+          child: Text('${i + 1}', style: TextStyle(fontSize: first ? 30 : 24, fontWeight: FontWeight.w900, color: BB.ink.withValues(alpha: 0.75))),
+        )
+            .animate()
+            .scaleY(begin: 0, alignment: Alignment.bottomCenter, delay: delay, duration: 400.ms, curve: Curves.easeOutCubic),
       ]),
     );
   }
+}
 
-  static String _ago(Duration d) {
-    if (d.inMinutes < 1) return 'just now';
-    if (d.inMinutes < 60) return '${d.inMinutes} min ago';
-    if (d.inHours < 24) return '${d.inHours} h ago';
-    return '${d.inDays} d ago';
-  }
+/// Someone on the podium: today's reels, their game best, a nudge, and (for the owner) remove.
+Future<void> _showMember(BuildContext context, _Member p) {
+  return showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    builder: (sheet) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('${_medals[p.rank - 1]}  ${p.m.avatar}', textAlign: TextAlign.center, style: const TextStyle(fontSize: 40)),
+          const SizedBox(height: 8),
+          Text(p.isMe ? '${p.m.name} (you)' : p.m.name,
+              textAlign: TextAlign.center, style: Theme.of(sheet).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+          const SizedBox(height: 4),
+          Text('${p.reels} this week', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 2),
+          Text(p.details, textAlign: TextAlign.center, style: TextStyle(color: sheet.muted)),
+          if (p.onNudge != null) ...[
+            const SizedBox(height: 20),
+            FilledButton.icon(
+              onPressed: () {
+                Navigator.pop(sheet);
+                p.onNudge!();
+              },
+              icon: const Text('👋', style: TextStyle(fontSize: 18)),
+              label: Text('Nudge ${p.m.name}'),
+            ),
+          ],
+          if (p.canRemove) ...[
+            const SizedBox(height: 8),
+            TextButton(
+              onPressed: () async {
+                Navigator.pop(sheet);
+                if (await _confirmRemove(context, p.m.name)) p.onRemove();
+              },
+              child: Text('Remove from squad', style: const TextStyle(color: BB.coral)),
+            ),
+          ],
+        ]),
+      ),
+    ),
+  );
+}
 
-  Future<void> _confirmRemove(BuildContext context) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Remove ${m.name}?'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Remove', style: TextStyle(color: BB.coral))),
-        ],
+/// 4th place and lower, and anyone who hasn't counted reels this week yet.
+class _MemberRow extends StatelessWidget {
+  final _Member info;
+  const _MemberRow({required this.info});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = info;
+    return Container(
+      color: p.isMe ? BB.mint.withValues(alpha: 0.12) : null,
+      child: ListTile(
+        onLongPress: p.canRemove ? () async { if (await _confirmRemove(context, p.m.name)) p.onRemove(); } : null,
+        leading: SizedBox(
+          width: 64,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Row(children: [
+              SizedBox(
+                width: 24,
+                child: Text(p.synced ? '${p.rank}' : '', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+              ),
+              Text(p.m.avatar, style: const TextStyle(fontSize: 26)),
+            ]),
+          ),
+        ),
+        title: Row(children: [
+          Expanded(
+            child: Text(p.name,
+                maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontWeight: p.isMe ? FontWeight.w900 : FontWeight.w700)),
+          ),
+          if (p.synced) ...[
+            const SizedBox(width: 8),
+            // Shrinks rather than pushing out of the row with large text.
+            Flexible(
+              child: FittedBox(fit: BoxFit.scaleDown, child: Text(p.reels, style: const TextStyle(fontWeight: FontWeight.w800))),
+            ),
+          ],
+        ]),
+        subtitle: Text(p.synced ? p.details : 'No reels yet this week'),
+        trailing: p.onNudge == null
+            ? null
+            : IconButton(tooltip: 'Nudge ${p.m.name}', onPressed: p.onNudge, icon: const Text('👋', style: TextStyle(fontSize: 20))),
       ),
     );
-    if (ok == true) onRemove();
   }
+}
+
+String _ago(Duration d) {
+  if (d.inMinutes < 1) return 'just now';
+  if (d.inMinutes < 60) return '${d.inMinutes} min ago';
+  if (d.inHours < 24) return '${d.inHours} h ago';
+  return '${d.inDays} d ago';
+}
+
+Future<bool> _confirmRemove(BuildContext context, String name) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text('Remove $name?'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+        TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Remove', style: TextStyle(color: BB.coral))),
+      ],
+    ),
+  );
+  return ok == true;
 }

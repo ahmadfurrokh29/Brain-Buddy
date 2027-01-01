@@ -99,7 +99,8 @@ class SectionTitle extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(4, 20, 4, 10),
       child: Row(children: [
         Expanded(child: Text(text, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800))),
-        ?trailing,
+        // Gets what's left, so a long trailing text can't push the row out with large text.
+        if (trailing != null) Flexible(child: trailing!),
       ]),
     );
   }
