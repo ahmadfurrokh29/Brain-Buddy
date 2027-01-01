@@ -152,8 +152,14 @@ class BadgesScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(badgesProvider).value;
     final earned = state?.earned ?? const {};
+    // Tall enough for the icon, a two-line name and the date at the phone's text size, so long names like
+    // "First clean day" never run out of the tile (a fixed shape did with large text).
+    final text = MediaQuery.textScalerOf(context);
+    final tileHeight = 8 + 20 + 60 + 8 + 2 * text.scale(13) * 1.35 + 2 + text.scale(11) * 1.35 + 6;
     Widget grid(List<BadgeDef> badges) => SliverGrid.builder(
-      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 140, mainAxisSpacing: 12, crossAxisSpacing: 12, childAspectRatio: 0.78),
+      gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+        maxCrossAxisExtent: 140, mainAxisSpacing: 12, crossAxisSpacing: 12, mainAxisExtent: tileHeight,
+      ),
       itemCount: badges.length,
       itemBuilder: (context, i) {
         final b = badges[i];
@@ -164,11 +170,13 @@ class BadgesScreen extends ConsumerWidget {
           child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
             BadgeIcon(badge: b, earned: on, size: 60),
             const SizedBox(height: 8),
-            Text(b.name, maxLines: 2, textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+            Text(b.name, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center,
+                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13, height: 1.3)),
             const SizedBox(height: 2),
             Text(
               on ? DateFormat('d MMM').format(DateTime.parse(earned[b.id]!)) : 'Locked',
-              style: TextStyle(fontSize: 11, color: context.muted),
+              maxLines: 1,
+              style: TextStyle(fontSize: 11, height: 1.3, color: context.muted),
             ),
           ]),
         ).animate().fadeIn(delay: (30 * i).ms).slideY(begin: 0.1);
