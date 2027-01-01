@@ -20,12 +20,14 @@ class SquadsScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Squads')),
       body: user.when(
+        skipLoadingOnReload: true,
         loading: () => const SkeletonList(),
         error: (e, _) => Center(child: Text('$e')),
         data: (u) {
           if (u == null) return const _SignIn();
           final profile = ref.watch(profileProvider);
           return profile.when(
+        skipLoadingOnReload: true,
             loading: () => const SkeletonList(),
             error: (e, _) => Center(child: Text('$e')),
             data: (p) => p == null ? const ProfileForm() : _SquadList(me: p),
@@ -179,6 +181,7 @@ class _SquadList extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final squads = ref.watch(mySquadsProvider);
     return LoadFade(stateKey: squads.hasValue, child: squads.when(
+        skipLoadingOnReload: true,
       loading: () => const SkeletonList(),
       error: (e, _) => Center(child: Padding(padding: const EdgeInsets.all(24), child: Text('Could not load squads: $e'))),
       data: (list) => ListView(padding: const EdgeInsets.fromLTRB(20, 0, 20, 24), children: [

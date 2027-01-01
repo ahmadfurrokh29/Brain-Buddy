@@ -22,6 +22,7 @@ class LimitsScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Limits & Locks')),
       body: config.when(
+        skipLoadingOnReload: true,
         loading: () => const SkeletonList(count: 4, cardHeight: 120, avatars: false),
         error: (e, _) => Center(child: Text('$e')),
         data: (c) => LimitsBody(

@@ -3,8 +3,8 @@ import 'package:flutter_animate/flutter_animate.dart';
 
 import 'common.dart';
 
-/// Placeholders shaped like the cards that are loading, with a soft shimmer. When the content arrives it
-/// crossfades in over 200 ms ([LoadFade]).
+/// Placeholders shaped like the cards that are loading, with a soft shimmer. Shown only while nothing is
+/// loaded yet; the content replaces them at once ([LoadFade]).
 
 /// A grey rounded block standing in for text, a number or an icon.
 class Bone extends StatelessWidget {
@@ -137,25 +137,12 @@ class SkeletonList extends StatelessWidget {
   }
 }
 
-/// Crossfades from a skeleton to the content (or between any two states) in 200 ms.
-/// Give each state its own [stateKey] (for example `loading` true / false).
+/// Swaps a skeleton for the content. Give each state its own [stateKey] (for example `loading` true / false).
 class LoadFade extends StatelessWidget {
   final Object stateKey;
   final Widget child;
   const LoadFade({super.key, required this.stateKey, required this.child});
 
   @override
-  Widget build(BuildContext context) {
-    return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 200),
-      switchInCurve: Curves.easeOut,
-      switchOutCurve: Curves.easeIn,
-      // Both states fill the space they're given (the old one fades out on top of the new one's place).
-      layoutBuilder: (current, previous) => Stack(
-        alignment: Alignment.topCenter,
-        children: [...previous, ?current],
-      ),
-      child: KeyedSubtree(key: ValueKey(stateKey), child: child),
-    );
-  }
+  Widget build(BuildContext context) => KeyedSubtree(key: ValueKey(stateKey), child: child);
 }

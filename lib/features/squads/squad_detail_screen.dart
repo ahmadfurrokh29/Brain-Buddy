@@ -63,8 +63,9 @@ class _SquadDetailScreenState extends ConsumerState<SquadDetailScreen> {
         ],
       ),
       body: s == null
-          ? (squad.isLoading ? const SkeletonList(count: 4, cardHeight: 64) : const Center(child: Text('This squad no longer exists.')))
+          ? (!squad.hasValue && !squad.hasError ? const SkeletonList(count: 4, cardHeight: 64) : const Center(child: Text('This squad no longer exists.')))
           : members.when(
+        skipLoadingOnReload: true,
               loading: () => const SkeletonList(count: 4, cardHeight: 64),
               error: (e, _) => Center(child: Text('$e')),
               data: (list) => _Board(squad: s, members: list, myUid: uid),

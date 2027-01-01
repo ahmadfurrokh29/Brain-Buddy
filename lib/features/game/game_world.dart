@@ -12,6 +12,10 @@ class FallingItem {
   double x, y;
   final double baseX, w, h;
   double vy, phase, wobbleAmp, wobbleFreq;
+
+  /// Its own small difference from the feed's speed (1 = exactly the feed's speed). The speed itself is
+  /// the world's, shared by everything falling, so it rises smoothly for all of them at once.
+  final double pace;
   final ReelTheme theme;
   bool tempting;
 
@@ -31,6 +35,7 @@ class FallingItem {
     required this.phase,
     required this.wobbleAmp,
     required this.wobbleFreq,
+    this.pace = 1,
     this.theme = const ReelTheme(Color(0xFFFF8FAB), Color(0xFFFFB8CA), Color(0xFFFF4D7D)),
     this.tempting = false,
   }) : baseX = x,
@@ -103,6 +108,13 @@ class GameWorld {
   int reelsEaten = 0, healthyCaught = 0;
   int? reelsBy90;
   bool melted = false, _rush = false;
+
+  /// How fast reels and healthy items fall right now (px/s). They glide toward the speed the run calls for
+  /// instead of each new reel arriving at its own, faster speed; the rush's extra 5% also eases in.
+  double reelSpeed = 0, healthySpeed = 0, _rushBoost = 1;
+
+  /// Seconds for the fall speed to close most of the gap to a new target.
+  static const _speedEase = 0.8;
   final brain = Brain();
   final items = <FallingItem>[];
   final particles = <Particle>[];
@@ -122,6 +134,10 @@ class GameWorld {
   double _rand(double lo, double hi) => lo + _rng.nextDouble() * (hi - lo);
   T _pick<T>(List<T> list) => list[_rng.nextInt(list.length)];
   static double _lerp(double a, double b, double t) => a + (b - a) * t;
+
+  /// The fall speeds the run calls for at [t] seconds (the rush's extra 5% is added on top, eased).
+  double _reelTarget(double t) => _lerp(148, 305, GameRules.ramp(t)) * s * GameRules.surge(t);
+  double _healthyTarget(double t) => _lerp(145, 245, GameRules.ramp(t)) * s;
 
   /// Seconds a falling reel takes to ease into its tempting look.
   static const _temptIn = 0.8;
@@ -157,6 +173,9 @@ class GameWorld {
     shakeTime = 0;
     receiptPop = 0;
     items.clear();
+    reelSpeed = _reelTarget(0);
+    healthySpeed = _healthyTarget(0);
+    _rushBoost = 1;
     particles.clear();
     popups.clear();
     flung.clear();
@@ -276,6 +295,10 @@ class GameWorld {
 
     final ramp = GameRules.ramp(survivalTime);
     final surge = GameRules.surge(survivalTime);
+    final ease = 1 - math.exp(-dt / _speedEase);
+    _rushBoost = _lerp(_rushBoost, high ? 1.05 : 1, ease);
+    reelSpeed = _lerp(reelSpeed, _reelTarget(survivalTime) * _rushBoost, ease);
+    healthySpeed = _lerp(healthySpeed, _healthyTarget(survivalTime), ease);
     spawnTimer -= dt;
     if (spawnTimer <= 0) {
       _spawnReelGroup();
@@ -292,6 +315,7 @@ class GameWorld {
     final bx = b.x, by = b.y + b.bounceY;
     for (var i = items.length - 1; i >= 0; i--) {
       final it = items[i];
+      it.vy = (it.isReel ? reelSpeed : healthySpeed) * it.pace;
       it.y += it.vy * dt;
       if (it.isReel && high) it.tempting = true;
       if (it.tempting && it.tempt < 1) {
@@ -391,7 +415,6 @@ class GameWorld {
       slots.shuffle(_rng);
     }
     final high = highIntensity;
-    final speed = _lerp(148, 305, GameRules.ramp(t)) * s * (high ? 1.05 : 1) * GameRules.surge(t);
     for (var i = 0; i < slots.length; i++) {
       items.add(FallingItem(
         kind: ItemKind.reel,
@@ -399,7 +422,9 @@ class GameWorld {
         y: -cardH * 0.6 - i * _rand(34, 62) * s,
         w: cardW,
         h: cardH,
-        vy: speed * _rand(0.93, 1.08),
+        vy: reelSpeed,
+        // Reels of one group fall almost together, so none of them catches up with another.
+        pace: _rand(0.97, 1.03),
         phase: _rand(0, math.pi * 2),
         wobbleAmp: high ? _rand(12, 20) * s : _rand(3, 6) * s,
         wobbleFreq: high ? _rand(4.5, 6.2) : _rand(2.0, 2.8),
@@ -418,7 +443,8 @@ class GameWorld {
       y: -r * 1.4,
       w: r * 2,
       h: r * 2,
-      vy: _lerp(145, 245, GameRules.ramp(survivalTime)) * s * _rand(0.92, 1.08),
+      vy: healthySpeed,
+      pace: _rand(0.95, 1.05),
       phase: _rand(0, math.pi * 2),
       wobbleAmp: _rand(8, 16) * s,
       wobbleFreq: _rand(2.4, 3.6),

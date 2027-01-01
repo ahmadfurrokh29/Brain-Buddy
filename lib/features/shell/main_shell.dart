@@ -10,6 +10,7 @@ import '../../core/providers.dart';
 import '../../core/session.dart';
 import '../../core/squads.dart';
 import '../../widgets/sliding_pill.dart';
+import '../../widgets/tab_top.dart';
 import '../settings/account_section.dart' show clearAppAfterLeaving, movedToRoute;
 
 /// Bottom navigation for the main tabs. Switching tabs fades the new tab in and rises it slightly.
@@ -28,6 +29,7 @@ class _MainShellState extends ConsumerState<MainShell> with SingleTickerProvider
   @override
   void initState() {
     super.initState();
+    currentTab.value = widget.shell.currentIndex;
     ref.listenManual(myLinkProvider, (_, next) {
       if (next.hasValue) _syncLink(next.value);
     }, fireImmediately: true);
@@ -64,7 +66,12 @@ class _MainShellState extends ConsumerState<MainShell> with SingleTickerProvider
   @override
   void didUpdateWidget(MainShell old) {
     super.didUpdateWidget(old);
-    if (old.shell.currentIndex != widget.shell.currentIndex) _fade.forward(from: 0);
+    if (old.shell.currentIndex != widget.shell.currentIndex) {
+      _fade.forward(from: 0);
+      // After this frame: the tab that was left scrolls back to the top, out of sight.
+      final index = widget.shell.currentIndex;
+      WidgetsBinding.instance.addPostFrameCallback((_) => currentTab.value = index);
+    }
   }
 
   @override
@@ -108,6 +115,7 @@ class _MainShellState extends ConsumerState<MainShell> with SingleTickerProvider
         selectedIndex: shell.currentIndex,
         onSelected: (i) {
           if (i != shell.currentIndex) Haptics.tick();
+          if (i == shell.currentIndex) tabTappedAgain.value++;
           shell.goBranch(i, initialLocation: i == shell.currentIndex);
         },
         items: const [

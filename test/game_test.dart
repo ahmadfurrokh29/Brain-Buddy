@@ -75,6 +75,27 @@ void main() {
     expect(reel.wobbleFreq, 4.8);
   });
 
+  test('the fall speed rises smoothly, for every reel at once', () {
+    final world = GameWorld(_Events(), random: math.Random(5))..resize(const Size(390, 720));
+    world.start();
+    // Far into a run, so the feed wants to be much faster than at the start.
+    world.survivalTime = 150;
+    final before = world.reelSpeed;
+    var last = before;
+    for (var i = 0; i < 120; i++) {
+      world.step(1 / 60);
+      if (world.screen != GameScreenState.playing) break;
+      // Even with the target three times higher, never more than a few px/s from one frame to the next.
+      expect(world.reelSpeed - last, lessThan(8));
+      expect(world.reelSpeed, greaterThanOrEqualTo(last));
+      last = world.reelSpeed;
+      for (final it in world.items.where((it) => it.isReel)) {
+        expect(it.vy, closeTo(world.reelSpeed * it.pace, 0.001));
+      }
+    }
+    expect(last, greaterThan(before * 1.5));
+  });
+
   test('relative drag moves the brain by the finger distance, inside the walls', () {
     final world = GameWorld(_Events())..resize(const Size(390, 720));
     world.start();

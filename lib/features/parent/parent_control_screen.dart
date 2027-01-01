@@ -34,6 +34,7 @@ class ParentControlScreen extends ConsumerWidget {
             ),
             const SectionTitle('Phones you manage', trailing: ProTag()),
             devices.when(
+        skipLoadingOnReload: true,
               loading: () => const Shimmer(child: Column(children: [SkeletonCard(leading: Bone.circle(44)), SizedBox(height: 10), SkeletonCard(leading: Bone.circle(44))])),
               error: (e, _) => BBCard(child: Text(problemText(e), style: TextStyle(color: context.muted))),
               data: (list) => Column(children: [

@@ -38,6 +38,7 @@ class ManagedDeviceScreen extends ConsumerWidget {
         ],
       ),
       body: device.when(
+        skipLoadingOnReload: true,
         loading: () => const SkeletonList(count: 4, cardHeight: 110, avatars: false),
         error: (e, _) => const Center(child: Text('Could not load this phone. Check your internet.')),
         data: (d) => d == null

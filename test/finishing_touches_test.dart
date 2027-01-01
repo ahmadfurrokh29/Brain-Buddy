@@ -54,19 +54,18 @@ void main() {
     expect(chosen, 'Month');
   });
 
-  testWidgets('a skeleton crossfades to the content in 200 ms', (tester) async {
+  testWidgets('the content replaces the skeleton the moment it is loaded', (tester) async {
     Widget at(bool loading) => MaterialApp(
           home: Scaffold(body: LoadFade(stateKey: loading, child: loading ? const SkeletonList() : const Text('Loaded'))),
         );
     await tester.pumpWidget(at(true));
     expect(find.byType(SkeletonCard), findsWidgets);
     await tester.pumpWidget(at(false));
-    await tester.pump(const Duration(milliseconds: 100));
-    // Halfway: both are on screen.
+    // Same frame: no fade holding the data back.
     expect(find.text('Loaded'), findsOneWidget);
-    expect(find.byType(SkeletonCard), findsWidgets);
-    await tester.pump(const Duration(milliseconds: 150));
     expect(find.byType(SkeletonCard), findsNothing);
+    // Lets the shimmer's pending timer finish.
+    await tester.pump(const Duration(milliseconds: 300));
   });
 
   testWidgets('the nav bar fits a small phone with very large text', (tester) async {

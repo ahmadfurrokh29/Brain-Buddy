@@ -28,6 +28,7 @@ class SettingsScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
       body: config.when(
+        skipLoadingOnReload: true,
         loading: () => const SkeletonList(count: 5, cardHeight: 72, avatars: false),
         error: (e, _) => Center(child: Text('$e')),
         data: (c) => _SettingsBody(c: c),
@@ -157,7 +158,6 @@ class _SettingsBody extends ConsumerWidget {
           ListTile(
             leading: const Icon(Icons.workspace_premium_rounded, color: Color(0xFFE0A800)),
             title: const Text('Brain Bean Pro'),
-            subtitle: Text(kBetaAllPro ? 'All Pro features are free during the beta' : 'Locks, schedules, insights and more'),
             // Opens the Pro page even in the beta, to see what Pro includes (buying is off until launch).
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () => context.push('/pro'),

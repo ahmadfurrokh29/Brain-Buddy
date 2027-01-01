@@ -67,8 +67,7 @@ class _AccountSectionState extends ConsumerState<AccountSection> {
             ListTile(
               leading: Text(profile?.avatar ?? '🙂', style: const TextStyle(fontSize: 26)),
               title: Text(profile?.name ?? 'Set a nickname'),
-              subtitle: Text('${user.email ?? 'Google account'}\nHistory backed up automatically'),
-              isThreeLine: true,
+              subtitle: Text(user.email ?? 'Google account'),
               trailing: const Icon(Icons.edit_rounded),
               onTap: () => _editProfile(profile),
             ),
@@ -80,14 +79,13 @@ class _AccountSectionState extends ConsumerState<AccountSection> {
               )
             else ...[
               ListTile(
-                leading: const Icon(Icons.logout_rounded),
-                title: const Text('Sign out'),
+                leading: const Icon(Icons.logout_rounded, color: BB.coral),
+                title: const Text('Sign out', style: TextStyle(color: BB.coral)),
                 onTap: _signOut,
               ),
               ListTile(
                 leading: const Icon(Icons.person_remove_rounded, color: BB.coral),
                 title: const Text('Delete account', style: TextStyle(color: BB.coral, fontWeight: FontWeight.w700)),
-                subtitle: const Text('Deletes your account, backup and everything on this phone.'),
                 onTap: _deleteAccount,
               ),
             ],
