@@ -58,15 +58,15 @@ class Overlays(private val ctx: Context) {
     private var lock: View? = null
     private var lockLp: WindowManager.LayoutParams? = null
     private var lockClose: View? = null
-    /** Set once the reels behind the lock were closed: what the ✕ and the phone's Back button do. */
+    /** On a reel lock: what the ✕ and the phone's Back button do (close the reels section). */
     private var onLockBack: (() -> Unit)? = null
     private var backCallback: Any? = null
     private var intent: View? = null
     private var breathing: ValueAnimator? = null
 
     val isLockShowing get() = lock != null
-    /** The lock stays on its own after the reels behind it were closed (see [lockAway]). */
-    val isLockAway get() = lock != null && onLockBack != null
+    /** A lock over a reel, with its ✕ and the Back button (see [lockAway]); not the Settings notice. */
+    val isReelLock get() = lock != null && onLockBack != null
     val isIntentShowing get() = intent != null
 
     // ---------------------------------------------------------------- floating counter
@@ -374,24 +374,18 @@ class Overlays(private val ctx: Context) {
         releaseMedia()
     }
 
-    /**
-     * The reels behind the lock were just closed, so the lock is now only a break screen over the app's feed:
-     * the ✕ in its corner and the phone's Back button close it ([onDismiss]). Its other buttons work as before.
-     */
-    fun lockAway(onDismiss: () -> Unit) {
+    /** A lock over a reel: its \u2715 and the phone's Back button call [onClose]. Its other buttons work as before. */
+    fun lockAway(onClose: () -> Unit) {
         val root = lock ?: return
-        val dismiss = { if (lock === root) { hideLock(); onDismiss() } }
-        onLockBack = dismiss
+        val close = { if (lock === root) onClose() }
+        onLockBack = close
         lockClose?.apply {
             visibility = View.VISIBLE
-            setOnClickListener { dismiss() }
+            setOnClickListener { close() }
         }
     }
 
-    /**
-     * Lets the lock take the phone's Back button. Only once the reels behind it are closed: until then the
-     * lock can't have it, because Brain Bean's own Back press has to reach the reel app.
-     */
+    /** Lets the lock take the phone's Back button, instead of it going to the reel app underneath. */
     fun takeBackButton() {
         val root = lock ?: return
         val back = onLockBack ?: return
@@ -408,6 +402,18 @@ class Overlays(private val ctx: Context) {
                 backCallback = callback
             } catch (_: Exception) {}
         }
+    }
+
+    /** Hands the Back button back to the reel app (Brain Bean presses it there to close the reels). */
+    fun releaseBackButton() {
+        val root = lock ?: return
+        val lp = lockLp ?: return
+        unregisterBack()
+        onLockBack = null
+        lockClose?.setOnClickListener(null)
+        if (lp.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE != 0) return
+        lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        try { wm.updateViewLayout(root, lp) } catch (_: Exception) {}
     }
 
     private fun unregisterBack() {
@@ -439,16 +445,17 @@ class Overlays(private val ctx: Context) {
     private var focusRequest: AudioFocusRequest? = null
 
     /**
-     * Takes audio focus and sends "pause", so Instagram/YouTube stop playing the reel behind the lock
-     * instead of looping it.
+     * Stops the reel behind the lock. Android has no way to pause another app's video, so it's done three ways:
+     * audio focus (YouTube and most players pause, and play on when the lock goes), "pause" for apps that
+     * listen to it, and the media volume muted while the lock is up, so no app keeps playing out loud.
      */
     private fun quietMedia() {
         if (focusRequest != null) return
         val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
             .setAudioAttributes(
                 AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
                     .build(),
             )
             .setOnAudioFocusChangeListener { }
@@ -459,11 +466,31 @@ class Overlays(private val ctx: Context) {
             audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PAUSE))
             audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PAUSE))
         } catch (_: Exception) {}
+        try {
+            if (!audio.isStreamMute(AudioManager.STREAM_MUSIC)) {
+                // Remembered, so the sound comes back even if the counter is restarted while the lock is up.
+                positions.edit().putBoolean(KEY_MUTED, true).commit()
+                audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0)
+            }
+        } catch (_: Exception) {}
     }
 
     private fun releaseMedia() {
         focusRequest?.let { try { audio.abandonAudioFocusRequest(it) } catch (_: Exception) {} }
         focusRequest = null
+        unmute()
+    }
+
+    /** Turns the media volume back on, if a lock turned it off. */
+    private fun unmute() {
+        if (!positions.getBoolean(KEY_MUTED, false)) return
+        try { audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0) } catch (_: Exception) {}
+        positions.edit().remove(KEY_MUTED).apply()
+    }
+
+    init {
+        // The counter stopped while a lock had the sound off: turn it back on.
+        unmute()
     }
 
     /** Shared layout for all lock screens: brain, title, message, optional breathing circle, actions area. */
@@ -503,7 +530,7 @@ class Overlays(private val ctx: Context) {
             defaultFocusHighlightEnabled = false
         }
         scroller.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        // The \u2715 shows once the reels behind the lock are closed (see lockAway).
+        // The \u2715 shows on reel locks (see lockAway), not on the Settings notice.
         val close = text("\u2715", 22f, color = GREY).apply {
             contentDescription = "Close"
             setPadding(dp(14), dp(10), dp(14), dp(10))
@@ -667,5 +694,6 @@ class Overlays(private val ctx: Context) {
         /** How long the new number takes to grow in. */
         private const val GROW_MS = 350L
         private const val GENTLE_FORGET_MS = 30 * 60 * 1000L
+        private const val KEY_MUTED = "lock_muted"
     }
 }

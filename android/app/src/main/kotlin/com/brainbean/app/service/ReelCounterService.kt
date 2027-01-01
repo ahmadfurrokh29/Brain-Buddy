@@ -62,6 +62,8 @@ class ReelCounterService : AccessibilityService() {
     private var curTexts: List<String>? = null
     private var curStart = 0L
     private var curDone = false
+    /** The current reel came up under a lock: it wasn't watched, so leaving it isn't a skim. */
+    private var curBlocked = false
     private var curIsAd = false
     /** The page on screen isn't a reel (profile suggestions): neither watched nor skimmed. */
     private var curNotReel = false
@@ -155,7 +157,7 @@ class ReelCounterService : AccessibilityService() {
                     log("system dialogs closed: $reason")
                     if (reason == "homekey" || reason == "recentapps") {
                         // One press of Home closes the reel app and the lock together.
-                        if (reelsPkg != null || overlays.isLockAway) leaveOnPurpose()
+                        if (reelsPkg != null || overlays.isReelLock) leaveOnPurpose()
                     }
                 }
                 // Turning the screen off on a lock: go home, so the reel doesn't start playing again
@@ -481,6 +483,7 @@ class ReelCounterService : AccessibilityService() {
         curTexts = texts
         curStart = shownSince
         curDone = false
+        curBlocked = false
         curIsAd = isAd
         curNotReel = false
         // A new reel: if the last one used up the limit, this is where the lock comes up.
@@ -520,7 +523,7 @@ class ReelCounterService : AccessibilityService() {
         val shown = System.currentTimeMillis() - curStart
         // With "Ignore ads" off, ads are treated like any other reel, so a quickly skipped ad is skimmed too.
         val ignoredAd = curIsAd && config.ignoreAds
-        if (!curDone && !ignoredAd && !curNotReel && shown > 300 && key !in counted) {
+        if (!curDone && !curBlocked && !ignoredAd && !curNotReel && shown > 300 && key !in counted) {
             log("skimmed $key after ${shown}ms")
             counted.add(key)
             db.insertEvent(day, pkg, key, "skimmed")
@@ -700,51 +703,60 @@ class ReelCounterService : AccessibilityService() {
     private fun enforceLimits(): Boolean {
         if (overlays.isLockShowing) return true
         val locked = showLockIfNeeded()
-        if (locked && overlays.isLockShowing) closeReelsBehind()
+        if (locked && overlays.isLockShowing) lockInPlace()
         return locked
     }
 
     /**
-     * A lock just came up over a reel. Instagram, TikTok and the rest ignore "pause", so the reel kept playing
-     * behind it: close the reels screen instead (Back, like the user would). The lock stays on top of the
-     * app's feed until its ✕, the phone's Back button or one of its buttons. TikTok is reels from its
-     * first screen, so it goes to the phone's home screen.
+     * A lock just came up over a reel. The reel stays where it is under the lock (its sound is silenced, see
+     * Overlays.quietMedia), so "5 more reels" carries on right there. The lock's \u2715 and the phone's Back
+     * button close the reels section instead, back to the app's home feed; "Close app" leaves the app.
      */
-    private fun closeReelsBehind() {
+    private fun lockInPlace() {
         val pkg = reelsPkg ?: return
-        log("lock: closing the reels behind it in $pkg")
-        // Let go of the reels, but keep the lock up. A reel the lock came up on wasn't watched: not even a skim.
-        if (!curDone) { curKey = null; curTexts = null }
-        finishReel()
+        // The reel under the lock isn't being watched: no watch time, and it isn't a skim either.
         main.removeCallbacks(watchCheck)
-        flushTime()
-        reelsPkg = null
+        curBlocked = !curDone
         overlays.hideIntent()
-        overlays.hideCounter()
+        overlays.lockAway(onClose = { safe("lockX") { closeReelsSection(pkg) } })
+        overlays.takeBackButton()
+    }
+
+    /** An unlock while the reel is still under the lock: it carries on, and counts once it's watched. */
+    private fun resumeReel() {
+        if (reelsPkg == null || curKey == null || curDone) return
+        curBlocked = false
+        curStart = System.currentTimeMillis()
+        main.removeCallbacks(watchCheck)
+        main.postDelayed(watchCheck, config.dwellSec * 1000L)
+    }
+
+    /**
+     * The lock's \u2715 or Back: leave the reels section for the app's home feed (Back, like the user would).
+     * The lock stays on top until the reels are gone. TikTok is reels from its first screen: home screen.
+     */
+    private fun closeReelsSection(pkg: String) {
         leftPkg = pkg
         leftAt = System.currentTimeMillis()
-        overlays.lockAway(onDismiss = {
-            safe("lockDismiss") {
-                leftPkg = pkg
-                leftAt = System.currentTimeMillis()
-                // Going back didn't leave the reels (the app ignored it): leave the app instead.
-                if (stillInReels(pkg)) performGlobalAction(GLOBAL_ACTION_HOME)
-            }
-        })
         if (TargetApps.find(pkg)?.wholeFeedIsReels == true) {
-            performGlobalAction(GLOBAL_ACTION_HOME)
-            main.postDelayed({ safe("lockBack") { overlays.takeBackButton() } }, CLOSE_CHECK_MS)
-        } else {
-            performGlobalAction(GLOBAL_ACTION_BACK)
-            checkReelsClosed(pkg, retries = 1)
+            goHome()
+            return
         }
+        // Back has to reach the reel app, not the lock.
+        overlays.releaseBackButton()
+        main.postDelayed({
+            safe("lockBack") {
+                performGlobalAction(GLOBAL_ACTION_BACK)
+                checkReelsClosed(pkg, retries = 1)
+            }
+        }, BACK_DELAY_MS)
     }
 
     /** Back sometimes only closes a comment sheet or the like: try once more, then go home. */
     private fun checkReelsClosed(pkg: String, retries: Int) {
         main.postDelayed({
             safe("reelsClosed") {
-                if (!overlays.isLockAway) return@safe
+                if (!overlays.isLockShowing) return@safe // the reels closed and the lock went with them
                 if (stillInReels(pkg)) {
                     leftAt = System.currentTimeMillis()
                     if (retries > 0) {
@@ -753,9 +765,10 @@ class ReelCounterService : AccessibilityService() {
                         return@safe
                     }
                     log("reels still open behind the lock: going home")
-                    performGlobalAction(GLOBAL_ACTION_HOME)
+                    goHome()
+                    return@safe
                 }
-                overlays.takeBackButton()
+                leaveOnPurpose()
             }
         }, CLOSE_CHECK_MS)
     }
@@ -921,6 +934,7 @@ class ReelCounterService : AccessibilityService() {
     private fun allowMoreInApp(pkg: String, reels: Int, kind: String, reason: String? = null) {
         config.addAppExtraToday(pkg, reels)
         db.insertUnlock(day, kind, reason ?: TargetApps.name(pkg))
+        resumeReel()
         CountBus.emit()
     }
 
@@ -1019,6 +1033,7 @@ class ReelCounterService : AccessibilityService() {
                     config.useEmergency()
                     config.snoozeSchedule(s)
                     db.insertUnlock(day, "schedule_emergency", s.name)
+                    resumeReel()
                     CountBus.emit()
                 }
             }.takeUnless { config.isManaged },
@@ -1042,6 +1057,7 @@ class ReelCounterService : AccessibilityService() {
     private fun allowMore(reels: Int, kind: String, reason: String? = null) {
         config.addExtraToday(reels)
         db.insertUnlock(day, kind, reason)
+        resumeReel()
         if (config.floatingCounter) overlays.updateCounter(db.watchedCount(day), config.allowanceToday())
         CountBus.emit()
     }
@@ -1204,6 +1220,8 @@ class ReelCounterService : AccessibilityService() {
         private const val LEAVE_GRACE_MS = 2500L
         /** After pressing Back behind a lock, when to look whether the reels screen really closed. */
         private const val CLOSE_CHECK_MS = 700L
+        /** Time for the lock to hand the Back button back to the reel app before pressing it. */
+        private const val BACK_DELAY_MS = 150L
         /** How many of today's reels are remembered for the "same reel, different key" check. */
         private const val RECENT_REELS = 300
         private const val EMERGENCY_REELS = 10
