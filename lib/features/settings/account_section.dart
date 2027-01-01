@@ -212,7 +212,7 @@ class _AccountSectionState extends ConsumerState<AccountSection> {
   }
 }
 
-/// The gold strip along the bottom of the name card: "Get Brain Bean Pro", or "You're Pro" once bought.
+/// The gold strip along the bottom of the name card, with the Pro badge: "Get Brain Bean Pro", or "You're Pro" once bought.
 /// Either way it opens the Pro page.
 class _ProStrip extends StatelessWidget {
   final bool isPro;
@@ -231,11 +231,18 @@ class _ProStrip extends StatelessWidget {
           onTap: () => context.push('/pro'),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            child: Text(
-              isPro ? "👑  You're Pro ✓" : '👑  Get Brain Bean Pro',
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: BB.ink, fontWeight: FontWeight.w800, fontSize: 16),
-            ),
+            // The same badge as the Subscription row, in a darker gold so it shows on the gold strip.
+            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              const Icon(Icons.workspace_premium_rounded, color: Color(0xFF8A5A00), size: 22),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  isPro ? "You're Pro ✓" : 'Get Brain Bean Pro',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: BB.ink, fontWeight: FontWeight.w800, fontSize: 16),
+                ),
+              ),
+            ]),
           ),
         ),
       ),
