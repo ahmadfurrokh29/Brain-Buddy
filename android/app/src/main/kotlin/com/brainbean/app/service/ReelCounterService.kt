@@ -752,23 +752,31 @@ class ReelCounterService : AccessibilityService() {
         }, BACK_DELAY_MS)
     }
 
-    /** Back sometimes only closes a comment sheet or the like: try once more, then go home. */
-    private fun checkReelsClosed(pkg: String, retries: Int) {
+    /**
+     * After Back: look every [CLOSE_CHECK_MS] whether the reels closed (apps animate out at their own pace).
+     * Only if the reel player is still there after [CLOSE_WAIT_MS] (Back only closed a comment sheet or the
+     * like) is Back pressed once more, and after that the phone goes home. Pressing again too early closed
+     * YouTube altogether instead of leaving the user on its home page.
+     */
+    private fun checkReelsClosed(pkg: String, retries: Int, waited: Long = 0) {
         main.postDelayed({
             safe("reelsClosed") {
                 if (!overlays.isLockShowing) return@safe // the reels closed and the lock went with them
-                if (stillInReels(pkg)) {
-                    leftAt = System.currentTimeMillis()
-                    if (retries > 0) {
-                        performGlobalAction(GLOBAL_ACTION_BACK)
-                        checkReelsClosed(pkg, retries - 1)
-                        return@safe
-                    }
-                    log("reels still open behind the lock: going home")
-                    goHome()
+                if (!stillInReels(pkg)) {
+                    leaveOnPurpose()
                     return@safe
                 }
-                leaveOnPurpose()
+                val now = waited + CLOSE_CHECK_MS
+                leftAt = System.currentTimeMillis()
+                if (now < CLOSE_WAIT_MS) {
+                    checkReelsClosed(pkg, retries, now)
+                } else if (retries > 0) {
+                    performGlobalAction(GLOBAL_ACTION_BACK)
+                    checkReelsClosed(pkg, retries - 1)
+                } else {
+                    log("reels still open behind the lock: going home")
+                    goHome()
+                }
             }
         }, CLOSE_CHECK_MS)
     }
@@ -781,7 +789,7 @@ class ReelCounterService : AccessibilityService() {
         val bounds = Rect()
         root.getBoundsInScreen(bounds)
         if (bounds.isEmpty) resources.displayMetrics.let { bounds.set(0, 0, it.widthPixels, it.heightPixels) }
-        return ReelDetector.isReelsScreen(root, app, bounds)
+        return ReelDetector.isReelPlayerShowing(root, app, bounds)
     }
 
     /** Still on the reel that reached the limit: it plays to the end, the next one is locked. */
@@ -1218,8 +1226,10 @@ class ReelCounterService : AccessibilityService() {
         private const val INTENT_COOLDOWN_MS = 10 * 60 * 1000L
         private const val FIRM_WAIT_SEC = 60
         private const val LEAVE_GRACE_MS = 2500L
-        /** After pressing Back behind a lock, when to look whether the reels screen really closed. */
-        private const val CLOSE_CHECK_MS = 700L
+        /** After pressing Back behind a lock, how often to look whether the reels screen closed. */
+        private const val CLOSE_CHECK_MS = 300L
+        /** How long the reels may take to close after Back before Back is pressed again. */
+        private const val CLOSE_WAIT_MS = 2000L
         /** Time for the lock to hand the Back button back to the reel app before pressing it. */
         private const val BACK_DELAY_MS = 150L
         /** How many of today's reels are remembered for the "same reel, different key" check. */

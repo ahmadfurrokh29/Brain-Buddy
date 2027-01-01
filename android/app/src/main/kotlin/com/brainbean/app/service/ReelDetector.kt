@@ -59,6 +59,16 @@ object ReelDetector {
 
     private val AD_LABELS = setOf("sponsored", "ad", "promoted", "sponsored ·", "ad ·")
 
+    /**
+     * Stricter than [isReelsScreen], for "did Back really leave the reels?". Apps with view ids only count
+     * while their reel player is on screen: YouTube's home page has a "Shorts" shelf near the top, which the
+     * looser check took for the Shorts screen, so Brain Bean pressed Back again and closed YouTube.
+     */
+    fun isReelPlayerShowing(root: AccessibilityNodeInfo, app: TargetApp, screen: Rect): Boolean {
+        if (app.markerIds.isEmpty()) return isReelsScreen(root, app, screen)
+        return app.markerIds.any { id -> findById(root, app, id).any { it.isVisibleToUser } }
+    }
+
     fun isReelsScreen(root: AccessibilityNodeInfo, app: TargetApp, screen: Rect): Boolean {
         for (id in app.markerIds) {
             val found = findById(root, app, id)
