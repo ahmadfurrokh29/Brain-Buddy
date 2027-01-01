@@ -54,6 +54,11 @@ class ReelCounterService : AccessibilityService() {
     private var reelsPkg: String? = null
 
     private var curKey: String? = null
+    /**
+     * The reel that was counted last. It may be watched to the end even if it used up the limit: with a goal
+     * of 15 the 15th reel plays, and the lock comes up when the user moves on to the 16th.
+     */
+    private var lastCountedKey: String? = null
     private var curTexts: List<String>? = null
     private var curStart = 0L
     private var curDone = false
@@ -478,6 +483,8 @@ class ReelCounterService : AccessibilityService() {
         curDone = false
         curIsAd = isAd
         curNotReel = false
+        // A new reel: if the last one used up the limit, this is where the lock comes up.
+        if (reelsPkg != null && enforceLimits()) return
         main.removeCallbacks(watchCheck)
         main.postDelayed(watchCheck, (config.dwellSec * 1000L - (now - shownSince)).coerceAtLeast(0))
     }
@@ -544,6 +551,7 @@ class ReelCounterService : AccessibilityService() {
     }
 
     private fun afterCount() {
+        lastCountedKey = curKey
         val watched = db.watchedCount(day)
         val allowance = config.allowanceToday()
         if (config.floatingCounter) overlays.updateCounter(watched, allowance)
@@ -705,7 +713,8 @@ class ReelCounterService : AccessibilityService() {
     private fun closeReelsBehind() {
         val pkg = reelsPkg ?: return
         log("lock: closing the reels behind it in $pkg")
-        // Let go of the reels, but keep the lock up.
+        // Let go of the reels, but keep the lock up. A reel the lock came up on wasn't watched: not even a skim.
+        if (!curDone) { curKey = null; curTexts = null }
         finishReel()
         main.removeCallbacks(watchCheck)
         flushTime()
@@ -762,6 +771,9 @@ class ReelCounterService : AccessibilityService() {
         return ReelDetector.isReelsScreen(root, app, bounds)
     }
 
+    /** Still on the reel that reached the limit: it plays to the end, the next one is locked. */
+    private fun finishingLastReel(): Boolean = curKey != null && curKey == lastCountedKey
+
     /** Shows the right lock if reels aren't allowed right now. Returns true when a lock is showing. */
     private fun showLockIfNeeded(): Boolean {
         val now = config.trustedNow()
@@ -789,7 +801,7 @@ class ReelCounterService : AccessibilityService() {
         }
         val watched = db.watchedCount(day)
         val allowance = config.allowanceToday()
-        if (watched < allowance) return enforceHourlyLimit(now) || enforceAppLimit(now)
+        if (watched < allowance || finishingLastReel()) return enforceHourlyLimit(now) || enforceAppLimit(now)
         overlays.hideIntent()
         when (lockStyle()) {
             "firm" -> overlays.showFirmLock(
@@ -821,7 +833,7 @@ class ReelCounterService : AccessibilityService() {
         if (!config.hourlyEnabled) return false
         val perHour = config.hourlyPerHour
         val s = HourlyLimit.status(db.watchedTimes(day), now, perHour)
-        if (s.used < perHour) return false
+        if (s.used < perHour || finishingLastReel()) return false
         overlays.hideIntent()
         val time = DateFormat.getTimeFormat(this).format(Date(s.nextAt))
         overlays.showGentleLock(
@@ -862,7 +874,7 @@ class ReelCounterService : AccessibilityService() {
         val samePkgs = TargetApps.all.filter { it.name == name }.map { it.pkg }
         val appWatched = db.watchedCount(day, samePkgs)
         val appAllowance = limit + config.appExtraToday(pkg)
-        if (appWatched < appAllowance) return false
+        if (appWatched < appAllowance || finishingLastReel()) return false
         overlays.hideIntent()
         when (lockStyle()) {
             "firm" -> overlays.showFirmLock(
