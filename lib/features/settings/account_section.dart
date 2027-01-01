@@ -87,7 +87,7 @@ class _AccountSectionState extends ConsumerState<AccountSection> {
               ListTile(
                 leading: const Icon(Icons.person_remove_rounded, color: BB.coral),
                 title: const Text('Delete account', style: TextStyle(color: BB.coral, fontWeight: FontWeight.w700)),
-                subtitle: const Text('Deletes your online account and backup. Counts on this phone stay.'),
+                subtitle: const Text('Deletes your account, backup and everything on this phone.'),
                 onTap: _deleteAccount,
               ),
             ],

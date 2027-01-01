@@ -142,8 +142,8 @@ class _AddDeviceScreenState extends ConsumerState<AddDeviceScreen> {
               ),
             ],
           _ => [
-              Text("On your child's phone, open Settings → Parent control → Let a parent manage this phone. Then scan "
-                  'the code it shows, or type it.', style: t.bodyMedium?.copyWith(color: context.muted)),
+              Text("On your child's phone, open Settings → Parent control → Let a parent manage this phone.",
+                  style: t.bodyMedium?.copyWith(color: context.muted)),
               const SizedBox(height: 20),
               FilledButton.icon(
                 onPressed: _step == _Step.checking ? null : _scan,

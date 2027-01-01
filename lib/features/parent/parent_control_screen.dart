@@ -39,8 +39,9 @@ class ParentControlScreen extends ConsumerWidget {
               data: (list) => Column(children: [
                 for (final d in list) _DeviceTile(device: d),
                 if (list.isEmpty)
-                  BBCard(
-                    child: Text("No phones yet. Add your child's phone with the code it shows.", style: TextStyle(color: context.muted)),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 20),
+                    child: Center(child: Text('No phones yet', style: TextStyle(color: context.muted))),
                   ),
               ]),
             ),
@@ -50,20 +51,13 @@ class ParentControlScreen extends ConsumerWidget {
               icon: const Icon(Icons.add_rounded),
               label: const Text('Add a phone'),
             ),
-            const SectionTitle("Is this your child's phone?"),
-            BBCard(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Text(
-                  "Show a code here and scan it with the parent's phone. You'll be asked to confirm before anything changes.",
-                  style: TextStyle(color: context.muted),
-                ),
-                const SizedBox(height: 12),
-                OutlinedButton.icon(
-                  onPressed: () => context.push('/parent/pair'),
-                  icon: const Icon(Icons.qr_code_2_rounded),
-                  label: const Text('Let a parent manage this phone'),
-                ),
-              ]),
+            const SizedBox(height: 10),
+            // On a child's phone: shows the code the parent scans (it asks before anything changes).
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(54)),
+              onPressed: () => context.push('/parent/pair'),
+              icon: const Icon(Icons.qr_code_2_rounded),
+              label: const Text('Let a parent manage this phone'),
             ),
           ],
         ],
@@ -96,14 +90,14 @@ class _ManagedHere extends StatelessWidget {
   }
 }
 
+/// One managed phone: its name, and a red badge with the number of new alerts. Tap it for everything else.
 class _DeviceTile extends StatelessWidget {
   final LinkedDevice device;
   const _DeviceTile({required this.device});
 
   @override
   Widget build(BuildContext context) {
-    final seen = device.seenAt;
-    final c = device.limits;
+    final alerts = device.unreadAlerts;
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: BBCard(
@@ -114,22 +108,39 @@ class _DeviceTile extends StatelessWidget {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(device.deviceName, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-              Text('Today: ${device.todayWatched} of ${c.budget} reels', style: TextStyle(color: context.muted)),
-              Text(seen == null ? 'Not reported yet' : 'Last update ${lastSeenText(seen)}',
-                  style: TextStyle(color: context.muted, fontSize: 12)),
-              if (device.unreadAlerts > 0)
-                Text('● ${device.unreadAlerts} new alert${device.unreadAlerts == 1 ? '' : 's'}',
-                    style: const TextStyle(color: BB.coral, fontWeight: FontWeight.w800, fontSize: 12)),
+              // Only what needs the parent: a pause that's on, or a request waiting for an answer.
               if (device.isPaused)
                 Text('Paused ${pausedUntilText(device.pausedUntil)}',
                     style: const TextStyle(color: BB.mintDark, fontWeight: FontWeight.w800, fontSize: 12)),
               if (device.switchTo != null)
-                const Text('Wants to move to a new phone: tap to answer',
+                const Text('Wants to move to a new phone',
                     style: TextStyle(color: BB.coral, fontWeight: FontWeight.w800, fontSize: 12)),
             ]),
           ),
-          const Icon(Icons.chevron_right_rounded),
+          if (alerts > 0) _AlertBadge(count: alerts),
         ]),
+      ),
+    );
+  }
+}
+
+class _AlertBadge extends StatelessWidget {
+  final int count;
+  const _AlertBadge({required this.count});
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: '$count new alert${count == 1 ? '' : 's'}',
+      excludeSemantics: true,
+      child: Container(
+        constraints: const BoxConstraints(minWidth: 26),
+        height: 26,
+        padding: const EdgeInsets.symmetric(horizontal: 7),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(color: BB.coral, borderRadius: BorderRadius.circular(13)),
+        child: Text(count > 99 ? '99+' : '$count',
+            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13)),
       ),
     );
   }
