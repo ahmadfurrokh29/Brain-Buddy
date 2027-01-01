@@ -150,7 +150,7 @@ class ReelCounterService : AccessibilityService() {
                     log("system dialogs closed: $reason")
                     if (reason == "homekey" || reason == "recentapps") {
                         // One press of Home closes the reel app and the lock together.
-                        if (reelsPkg != null) leaveOnPurpose()
+                        if (reelsPkg != null || overlays.isLockAway) leaveOnPurpose()
                     }
                 }
                 // Turning the screen off on a lock: go home, so the reel doesn't start playing again
@@ -691,6 +691,79 @@ class ReelCounterService : AccessibilityService() {
      */
     private fun enforceLimits(): Boolean {
         if (overlays.isLockShowing) return true
+        val locked = showLockIfNeeded()
+        if (locked && overlays.isLockShowing) closeReelsBehind()
+        return locked
+    }
+
+    /**
+     * A lock just came up over a reel. Instagram, TikTok and the rest ignore "pause", so the reel kept playing
+     * behind it: close the reels screen instead (Back, like the user would). The lock stays on top of the
+     * app's feed until its ✕, the phone's Back button or one of its buttons. TikTok is reels from its
+     * first screen, so it goes to the phone's home screen.
+     */
+    private fun closeReelsBehind() {
+        val pkg = reelsPkg ?: return
+        log("lock: closing the reels behind it in $pkg")
+        // Let go of the reels, but keep the lock up.
+        finishReel()
+        main.removeCallbacks(watchCheck)
+        flushTime()
+        reelsPkg = null
+        overlays.hideIntent()
+        overlays.hideCounter()
+        leftPkg = pkg
+        leftAt = System.currentTimeMillis()
+        overlays.lockAway(onDismiss = {
+            safe("lockDismiss") {
+                leftPkg = pkg
+                leftAt = System.currentTimeMillis()
+                // Going back didn't leave the reels (the app ignored it): leave the app instead.
+                if (stillInReels(pkg)) performGlobalAction(GLOBAL_ACTION_HOME)
+            }
+        })
+        if (TargetApps.find(pkg)?.wholeFeedIsReels == true) {
+            performGlobalAction(GLOBAL_ACTION_HOME)
+            main.postDelayed({ safe("lockBack") { overlays.takeBackButton() } }, CLOSE_CHECK_MS)
+        } else {
+            performGlobalAction(GLOBAL_ACTION_BACK)
+            checkReelsClosed(pkg, retries = 1)
+        }
+    }
+
+    /** Back sometimes only closes a comment sheet or the like: try once more, then go home. */
+    private fun checkReelsClosed(pkg: String, retries: Int) {
+        main.postDelayed({
+            safe("reelsClosed") {
+                if (!overlays.isLockAway) return@safe
+                if (stillInReels(pkg)) {
+                    leftAt = System.currentTimeMillis()
+                    if (retries > 0) {
+                        performGlobalAction(GLOBAL_ACTION_BACK)
+                        checkReelsClosed(pkg, retries - 1)
+                        return@safe
+                    }
+                    log("reels still open behind the lock: going home")
+                    performGlobalAction(GLOBAL_ACTION_HOME)
+                }
+                overlays.takeBackButton()
+            }
+        }, CLOSE_CHECK_MS)
+    }
+
+    /** Whether [pkg]'s reels screen is in front (behind our lock). */
+    private fun stillInReels(pkg: String): Boolean {
+        val root = rootInActiveWindow ?: return false
+        if (root.packageName?.toString() != pkg) return false
+        val app = TargetApps.find(pkg) ?: return false
+        val bounds = Rect()
+        root.getBoundsInScreen(bounds)
+        if (bounds.isEmpty) resources.displayMetrics.let { bounds.set(0, 0, it.widthPixels, it.heightPixels) }
+        return ReelDetector.isReelsScreen(root, app, bounds)
+    }
+
+    /** Shows the right lock if reels aren't allowed right now. Returns true when a lock is showing. */
+    private fun showLockIfNeeded(): Boolean {
         val now = config.trustedNow()
         config.settleFocus(now)
         if (config.isFocusing(now)) {
@@ -1117,6 +1190,8 @@ class ReelCounterService : AccessibilityService() {
         private const val INTENT_COOLDOWN_MS = 10 * 60 * 1000L
         private const val FIRM_WAIT_SEC = 60
         private const val LEAVE_GRACE_MS = 2500L
+        /** After pressing Back behind a lock, when to look whether the reels screen really closed. */
+        private const val CLOSE_CHECK_MS = 700L
         /** How many of today's reels are remembered for the "same reel, different key" check. */
         private const val RECENT_REELS = 300
         private const val EMERGENCY_REELS = 10

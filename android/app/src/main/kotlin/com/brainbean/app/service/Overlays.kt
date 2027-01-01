@@ -10,6 +10,7 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.TypedValue
@@ -54,10 +55,17 @@ class Overlays(private val ctx: Context) {
     }
     private val positions = ctx.getSharedPreferences("bb_overlay", Context.MODE_PRIVATE)
     private var lock: View? = null
+    private var lockLp: WindowManager.LayoutParams? = null
+    private var lockClose: View? = null
+    /** Set once the reels behind the lock were closed: what the ✕ and the phone's Back button do. */
+    private var onLockBack: (() -> Unit)? = null
+    private var backCallback: Any? = null
     private var intent: View? = null
     private var breathing: ValueAnimator? = null
 
     val isLockShowing get() = lock != null
+    /** The lock stays on its own after the reels behind it were closed (see [lockAway]). */
+    val isLockAway get() = lock != null && onLockBack != null
     val isIntentShowing get() = intent != null
 
     // ---------------------------------------------------------------- floating counter
@@ -249,12 +257,12 @@ class Overlays(private val ctx: Context) {
         title: String = "Time for a brain break", message: String? = null,
     ) {
         if (lock != null) return
-        val (root, actions) = lockScreen(Mood.MELTED, title, message ?: limitMessage(watched, budget, appName), breathing = true)
+        val parts = lockScreen(Mood.MELTED, title, message ?: limitMessage(watched, budget, appName), breathing = true)
+        val actions = parts.actions
         actions.addView(button("Close app", primary = true) { hideLock(); onClose() })
         if (onPlay != null) actions.addView(playButton(onPlay).withTop(8))
         if (onMore != null) actions.addView(button("5 more reels", primary = false) { gentleReadyAt = 0; hideLock(); onMore() }.withTop(8))
-        if (!add(root, lockParams())) return
-        lock = root
+        if (!addLock(parts)) return
         quietMedia()
         // One full breath before the buttons appear. Leaving and coming back doesn't start the breath over.
         val now = System.currentTimeMillis()
@@ -278,7 +286,8 @@ class Overlays(private val ctx: Context) {
     ) {
         if (lock != null) return
         val parts = lockScreen(Mood.MELTED, title, message ?: limitMessage(watched, budget, appName), breathing = true)
-        val (root, actions) = parts
+        val root = parts.root
+        val actions = parts.actions
         val countdown = text("", 15f, color = GREY)
         val ask = button("Write a reason for 5 more", primary = false) { hideLock(); onAskReason() }
             .apply { visibility = View.GONE }
@@ -288,8 +297,7 @@ class Overlays(private val ctx: Context) {
         // The wait keeps counting while they play: it's kept as a time, not as this countdown.
         if (onPlay != null) actions.addView(playButton(onPlay).withTop(10))
         actions.visibility = View.VISIBLE
-        if (!add(root, lockParams())) return
-        lock = root
+        if (!addLock(parts)) return
         quietMedia()
 
         var left = waitSec
@@ -317,7 +325,8 @@ class Overlays(private val ctx: Context) {
         onClose: () -> Unit, onEmergency: (() -> Unit)?, onPlay: (() -> Unit)? = null, closeLabel: String = "Close app",
     ) {
         if (lock != null) return
-        val (root, actions) = lockScreen(Mood.MELTED, title, message, breathing = false)
+        val parts = lockScreen(Mood.MELTED, title, message, breathing = false)
+        val actions = parts.actions
         actions.addView(button(closeLabel, primary = true) { hideLock(); onClose() })
         if (onPlay != null) actions.addView(playButton(onPlay).withTop(10))
         if (onEmergency != null && emergencyLeft > 0) {
@@ -335,17 +344,88 @@ class Overlays(private val ctx: Context) {
             actions.addView(emergency.withTop(10))
         }
         actions.visibility = View.VISIBLE
-        if (!add(root, lockParams())) return
-        lock = root
+        if (!addLock(parts)) return
         quietMedia()
+    }
+
+    private fun addLock(parts: LockParts): Boolean {
+        val lp = lockParams()
+        if (!add(parts.root, lp)) return false
+        lock = parts.root
+        lockLp = lp
+        lockClose = parts.close
+        return true
     }
 
     fun hideLock() {
         breathing?.cancel()
         breathing = null
+        unregisterBack()
         lock?.let { remove(it) }
         lock = null
+        lockLp = null
+        lockClose = null
+        onLockBack = null
         releaseMedia()
+    }
+
+    /**
+     * The reels behind the lock were just closed, so the lock is now only a break screen over the app's feed:
+     * the ✕ in its corner and the phone's Back button close it ([onDismiss]). Its other buttons work as before.
+     */
+    fun lockAway(onDismiss: () -> Unit) {
+        val root = lock ?: return
+        val dismiss = { if (lock === root) { hideLock(); onDismiss() } }
+        onLockBack = dismiss
+        lockClose?.apply {
+            visibility = View.VISIBLE
+            setOnClickListener { dismiss() }
+        }
+    }
+
+    /**
+     * Lets the lock take the phone's Back button. Only once the reels behind it are closed: until then the
+     * lock can't have it, because Brain Bean's own Back press has to reach the reel app.
+     */
+    fun takeBackButton() {
+        val root = lock ?: return
+        val back = onLockBack ?: return
+        val lp = lockLp ?: return
+        if (lp.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE == 0) return
+        lp.flags = lp.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+        try { wm.updateViewLayout(root, lp) } catch (_: Exception) { return }
+        // Phones that send Back as a key use LockFrame.dispatchKeyEvent; newer Androids only call this.
+        if (Build.VERSION.SDK_INT >= 33) {
+            val dispatcher = root.findOnBackInvokedDispatcher() ?: return
+            val callback = android.window.OnBackInvokedCallback { back() }
+            try {
+                dispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY, callback)
+                backCallback = callback
+            } catch (_: Exception) {}
+        }
+    }
+
+    private fun unregisterBack() {
+        val callback = backCallback ?: return
+        backCallback = null
+        if (Build.VERSION.SDK_INT >= 33) {
+            try {
+                lock?.findOnBackInvokedDispatcher()
+                    ?.unregisterOnBackInvokedCallback(callback as android.window.OnBackInvokedCallback)
+            } catch (_: Exception) {}
+        }
+    }
+
+    /** The lock's outer frame: hands the phone's Back button to [onLockBack] once the lock has it. */
+    private inner class LockFrame : FrameLayout(ctx) {
+        override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+            val back = onLockBack
+            if (event.keyCode == KeyEvent.KEYCODE_BACK && back != null) {
+                if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) back()
+                return true
+            }
+            return super.dispatchKeyEvent(event)
+        }
     }
 
     // ---------------------------------------------------------------- quieting the reel behind a lock
@@ -382,7 +462,9 @@ class Overlays(private val ctx: Context) {
     }
 
     /** Shared layout for all lock screens: brain, title, message, optional breathing circle, actions area. */
-    private data class LockParts(val root: LinearLayout, val actions: LinearLayout, val brain: View, val message: View, val breath: View?)
+    private data class LockParts(
+        val root: View, val actions: LinearLayout, val brain: View, val message: View, val breath: View?, val close: View,
+    )
 
     private fun lockScreen(mood: Mood, title: String, message: String, breathing: Boolean): LockParts {
         val root = column(MINT_LIGHT)
@@ -413,7 +495,17 @@ class Overlays(private val ctx: Context) {
             visibility = View.INVISIBLE
         }
         root.addView(actions)
-        return LockParts(root, actions, brain, messageView, breath)
+        // The ✕ shows once the reels behind the lock are closed (see lockAway).
+        val close = text("\u2715", 22f, color = GREY).apply {
+            contentDescription = "Close"
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            visibility = View.GONE
+            defaultFocusHighlightEnabled = false
+        }
+        val frame = LockFrame().apply { defaultFocusHighlightEnabled = false }
+        frame.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        frame.addView(close, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END))
+        return LockParts(frame, actions, brain, messageView, breath, close)
     }
 
     private fun startBreathing(circle: View, label: TextView) {
