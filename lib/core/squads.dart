@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../features/game/game_store.dart';
 import 'app_data.dart';
 import 'avatars.dart';
+import 'squad_plant_state.dart';
 import 'native_bridge.dart';
 import 'nudges.dart';
 import 'providers.dart';
@@ -36,6 +37,9 @@ class Squad {
   /// The squad's Brain Bean mascot id (see kSquadMascots), or null for squads made before mascots.
   final String? icon;
 
+  /// The squad's plant, grown by the server each week (a seed until the first weekly check).
+  final SquadPlantState plant;
+
   const Squad({
     required this.id,
     required this.name,
@@ -43,6 +47,7 @@ class Squad {
     required this.ownerUid,
     required this.memberUids,
     this.icon,
+    this.plant = const SquadPlantState(),
   });
 
   factory Squad.fromDoc(DocumentSnapshot<Map<String, dynamic>> d) {
@@ -54,6 +59,7 @@ class Squad {
       ownerUid: m['ownerUid'] as String? ?? '',
       memberUids: ((m['memberUids'] as List?) ?? const []).cast<String>(),
       icon: m['icon'] as String?,
+      plant: SquadPlantState.fromMap(m['plant']),
     );
   }
 }
@@ -333,6 +339,7 @@ class SquadsRepo {
       batch.delete(m.reference);
     }
     batch.delete(db.collection('codes').doc(s.code));
+    batch.delete(ref.collection('private').doc('plant')); // the plant's weekly counts
     batch.delete(ref);
     await batch.commit();
     await _afterChange();

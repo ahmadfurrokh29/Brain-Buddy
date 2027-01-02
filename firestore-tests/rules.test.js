@@ -93,6 +93,21 @@ describe('squads', () => {
     await makeSquad('a', ['a', 'b']);
     await assertFails(updateDoc(doc(db('a'), 'squads/s1'), { ownerUid: 'x' }));
   });
+  test('the plant is the server\'s: no app can plant, grow or read its counts', async () => {
+    await assertFails(setDoc(doc(db('a'), 'squads/s2'), { name: 'Crew', code: 'C', ownerUid: 'a', memberUids: ['a'], createdAt: serverTimestamp(), plant: { stage: 4 } }));
+    await makeSquad('a', ['a', 'b']);
+    await seed((f) => setDoc(doc(f, 'squads/s1'), { plant: { stage: 1, trees: [] } }, { merge: true }));
+    await seed((f) => setDoc(doc(f, 'squads/s1/private/plant'), { counts: { a: 10 } }));
+    await assertFails(updateDoc(doc(db('a'), 'squads/s1'), { 'plant.stage': 4 }));
+    await assertFails(updateDoc(doc(db('b'), 'squads/s1'), { plant: { stage: 4, trees: ['x'] } }));
+    await assertSucceeds(getDoc(doc(db('b'), 'squads/s1'))); // members see it
+    await assertFails(getDoc(doc(db('a'), 'squads/s1/private/plant')));
+    await assertFails(setDoc(doc(db('a'), 'squads/s1/private/plant'), { counts: {} }));
+    // Joining still works with a plant on the squad.
+    await assertSucceeds(updateDoc(doc(db('c'), 'squads/s1'), { memberUids: arrayUnion('c') }));
+    await assertFails(deleteDoc(doc(db('b'), 'squads/s1/private/plant')));
+    await assertSucceeds(deleteDoc(doc(db('a'), 'squads/s1/private/plant')));
+  });
   test('only the owner deletes the squad', async () => {
     await makeSquad('a', ['a', 'b']);
     await assertFails(deleteDoc(doc(db('b'), 'squads/s1')));

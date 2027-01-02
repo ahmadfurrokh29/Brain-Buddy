@@ -14,6 +14,7 @@ import '../../widgets/skeleton.dart';
 import '../../widgets/squad_mascot.dart';
 import '../../widgets/user_avatar.dart';
 import '../game/game_rules.dart';
+import 'plant_card.dart';
 
 /// One squad: weekly leaderboard (fewest reels wins), last week's winner, invite code.
 class SquadDetailScreen extends ConsumerStatefulWidget {
@@ -198,6 +199,8 @@ class _Board extends ConsumerWidget {
               style: t.bodySmall?.copyWith(color: context.muted)),
         ),
         _Leaderboard(squad: squad, ranked: ranked, week: week, myUid: myUid),
+        const SectionTitle('Our plant'),
+        PlantCard(squad: squad, members: members),
         const SectionTitle('Invite friends'),
         BBCard(
           child: Column(children: [

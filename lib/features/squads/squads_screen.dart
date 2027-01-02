@@ -11,6 +11,7 @@ import '../../widgets/brain_buddy.dart';
 import '../../widgets/common.dart';
 import '../../widgets/skeleton.dart';
 import '../../widgets/squad_mascot.dart';
+import '../../widgets/squad_plant.dart';
 import '../../widgets/user_avatar.dart';
 import '../onboarding/sign_in_screen.dart' show signInWithGoogleFlow;
 import '../settings/account_section.dart' show isProProvider;
@@ -300,6 +301,11 @@ class _SquadCard extends ConsumerWidget {
               style: TextStyle(color: context.muted),
             ),
           ]),
+        ),
+        // The squad's plant, small and still.
+        Semantics(
+          label: 'Plant: ${squad.plant.plantStage.label}',
+          child: SquadPlantView(stage: squad.plant.plantStage, droopy: squad.plant.droopy, size: 44, animate: false),
         ),
         const Icon(Icons.chevron_right_rounded),
       ]),

@@ -428,7 +428,7 @@ export async function cleanUpSquads(env, http, now = Date.now()) {
     if (!r.ok) throw new Error(`listing squads failed: ${r.status}`);
     const page = await r.json();
     for (const squad of page.documents ?? []) {
-      // Each squad needs up to 3 requests (read members, update squad, delete numbers).
+      // Each squad needs up to 3 requests (read members, the plant's saved counts once a week, one commit).
       if (requests + 3 > CLEANUP_REQUEST_BUDGET) {
         result.stoppedEarly = true;
         return result;
@@ -456,17 +456,16 @@ async function cleanSquad(squad, base, auth, now, call, result) {
   const lastSeen = new Map(members.map((m) => [m.name.split('/').pop(), Date.parse(m.updateTime)]));
   const created = Date.parse(squad.createTime);
   const inactive = memberUids.filter((uid) => now - (lastSeen.get(uid) ?? created) > INACTIVE_MS);
-  if (inactive.length === 0) return;
-
   const keep = memberUids.filter((uid) => !inactive.includes(uid));
   const writes = [];
-  if (keep.length === 0) {
-    // Nobody left: delete the squad, its invite code and everyone's numbers in one go.
+  if (inactive.length > 0 && keep.length === 0) {
+    // Nobody left: delete the squad, its invite code, its plant's counts and everyone's numbers in one go.
     for (const m of members) writes.push({ delete: m.name });
     if (code) writes.push({ delete: `${base.replace('https://firestore.googleapis.com/v1/', '')}/codes/${code}` });
+    writes.push({ delete: `${squad.name}/private/plant` });
     writes.push({ delete: squad.name });
     result.squadsDeleted++;
-  } else {
+  } else if (inactive.length > 0) {
     const fields = { memberUids: { arrayValue: { values: keep.map((uid) => ({ stringValue: uid })) } } };
     const mask = ['memberUids'];
     if (inactive.includes(ownerUid)) {
@@ -479,6 +478,31 @@ async function cleanSquad(squad, base, auth, now, call, result) {
   }
   result.membersRemoved += inactive.length;
 
+  // Once a week: does the squad's plant grow?
+  if (keep.length > 0) {
+    const week = previousWeekKey(now);
+    const plant = readPlant(f.plant);
+    if (plant?.week !== week) {
+      const active = members.filter((m) => keep.includes(m.name.split('/').pop()));
+      const saved = await call(`${squadUrl}/private/plant`, { headers: auth });
+      const lastCounts = saved.ok ? readCounts((await saved.json()).fields?.counts) : {};
+      const next = Date.parse(squad.createTime) >= weekEndMs(week)
+        ? { plant: { ...newPlant(), week }, counts: {} } // made after that week ended: starts as a seed
+        : judgePlant(plant ?? newPlant(), active.map((m) => memberWeek(m, week, lastCounts)), week);
+      // One write per document: join the plant into the clean-up's squad update if there is one.
+      const squadWrite = writes.find((w) => w.update?.name === squad.name);
+      if (squadWrite) {
+        squadWrite.update.fields.plant = plantValue(next.plant);
+        squadWrite.updateMask.fieldPaths.push('plant');
+      } else {
+        writes.push({ update: { name: squad.name, fields: { plant: plantValue(next.plant) } }, updateMask: { fieldPaths: ['plant'] } });
+      }
+      writes.push({ update: { name: `${squad.name}/private/plant`, fields: { counts: countsValue(next.counts), week: { stringValue: week } } } });
+      result.plants = (result.plants ?? 0) + 1;
+    }
+  }
+  if (writes.length === 0) return;
+
   const dbPath = squad.name.split('/documents/')[0];
   const commit = await call(`https://firestore.googleapis.com/v1/${dbPath}/documents:commit`, {
     method: 'POST',
@@ -486,6 +510,127 @@ async function cleanSquad(squad, base, auth, now, call, result) {
     body: JSON.stringify({ writes }),
   });
   if (!commit.ok) console.log('squad clean-up failed for', squad.name, commit.status, await commit.text());
+}
+
+// ------------------------------------------------------------------ squad plant
+
+/** Under this many reels in a week (about 20 a day) always counts as a good week. */
+export const PLANT_LOW_WEEK = 140;
+const PLANT_TREES_MAX = 100;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** The Monday (yyyy-MM-dd) of the week [ms] is in, as the app writes week keys. */
+export function mondayKey(ms) {
+  const d = new Date(ms);
+  const back = (d.getUTCDay() + 6) % 7;
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - back)).toISOString().slice(0, 10);
+}
+
+/** The week that ended most recently (the one the plant is judged on). */
+export function previousWeekKey(ms) {
+  return mondayKey(ms - 7 * DAY_MS);
+}
+
+function weekEndMs(week) {
+  return Date.parse(`${week}T00:00:00Z`) + 7 * DAY_MS;
+}
+
+export function newPlant() {
+  return { stage: 0, droopy: false, week: '', from: 0, change: 'none', good: 0, counted: 0, trees: [] };
+}
+
+/**
+ * One member's reels in [week], and the week before if known (saved by last week's check, or still on
+ * their numbers). count is null when their app didn't report that week: they don't count either way.
+ */
+export function memberWeek(doc, week, lastCounts) {
+  const f = doc.fields ?? {};
+  const uid = doc.name.split('/').pop();
+  let count = null;
+  let before = lastCounts[uid] ?? null;
+  if (f.weekKey?.stringValue === week) {
+    count = num(f.weekWatched);
+    if (before === null && f.prevWeekKey?.stringValue === previousWeekKey(Date.parse(`${week}T12:00:00Z`))) before = num(f.prevWeekWatched);
+  } else if (f.prevWeekKey?.stringValue === week) {
+    count = num(f.prevWeekWatched);
+  }
+  return { uid, count, before };
+}
+
+/**
+ * The weekly rule. A member's week is good with fewer reels than the week before, or under PLANT_LOW_WEEK.
+ * If at least half of those who reported had a good week the plant grows a stage; otherwise it drops one
+ * and droops. Reaching stage 4 (blooming tree) saves a tree to the forest; the week after, a new seed
+ * starts (and that week's result applies to it). Nobody reported: nothing changes.
+ */
+export function judgePlant(plant, members, week) {
+  const counted = members.filter((m) => m.count !== null);
+  const good = counted.filter((m) => m.count < PLANT_LOW_WEEK || (m.before !== null && m.count < m.before)).length;
+  const from = plant.stage;
+  let stage = from === 4 ? 0 : from; // a bloomed tree is in the forest already: new seed
+  let droopy = false;
+  let change;
+  const trees = [...plant.trees];
+  if (counted.length === 0) {
+    change = from === 4 ? 'newSeed' : 'none';
+    droopy = plant.droopy && from !== 4;
+  } else if (good * 2 >= counted.length) {
+    stage = Math.min(4, stage + 1);
+    change = stage === 4 ? 'bloomed' : 'grew';
+    if (stage === 4) trees.push(week);
+  } else {
+    stage = Math.max(0, stage - 1);
+    droopy = true;
+    change = 'drooped';
+  }
+  const counts = {};
+  for (const m of counted) counts[m.uid] = m.count;
+  return {
+    plant: { stage, droopy, week, from, change, good, counted: counted.length, trees: trees.slice(-PLANT_TREES_MAX) },
+    counts,
+  };
+}
+
+function readPlant(v) {
+  const f = v?.mapValue?.fields;
+  if (!f) return null;
+  return {
+    stage: num(f.stage),
+    droopy: f.droopy?.booleanValue === true,
+    week: f.week?.stringValue ?? '',
+    from: num(f.from),
+    change: f.change?.stringValue ?? 'none',
+    good: num(f.good),
+    counted: num(f.counted),
+    trees: (f.trees?.arrayValue?.values ?? []).map((t) => t.stringValue),
+  };
+}
+
+function plantValue(p) {
+  return {
+    mapValue: {
+      fields: {
+        stage: { integerValue: String(p.stage) },
+        droopy: { booleanValue: p.droopy },
+        week: { stringValue: p.week },
+        from: { integerValue: String(p.from) },
+        change: { stringValue: p.change },
+        good: { integerValue: String(p.good) },
+        counted: { integerValue: String(p.counted) },
+        trees: { arrayValue: { values: p.trees.map((t) => ({ stringValue: t })) } },
+      },
+    },
+  };
+}
+
+function readCounts(v) {
+  const out = {};
+  for (const [uid, c] of Object.entries(v?.mapValue?.fields ?? {})) out[uid] = num(c);
+  return out;
+}
+
+function countsValue(counts) {
+  return { mapValue: { fields: Object.fromEntries(Object.entries(counts).map(([uid, c]) => [uid, { integerValue: String(c) }])) } };
 }
 
 function num(v) {

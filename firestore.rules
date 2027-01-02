@@ -130,6 +130,12 @@ service cloud.firestore {
 
         allow delete: if signedIn() && (request.auth.uid == uid || squad(squadId).ownerUid == request.auth.uid);
       }
+
+      // The plant's saved weekly counts. Written only by the server (the "plant" field on the squad too:
+      // no app can change it, see the update rule above). The owner removes them when deleting the squad.
+      match /private/{doc} {
+        allow delete: if signedIn() && squad(squadId).ownerUid == request.auth.uid;
+      }
     }
 
     // One phone at a time: which phone holds the account. Only the account's owner reads or writes it.

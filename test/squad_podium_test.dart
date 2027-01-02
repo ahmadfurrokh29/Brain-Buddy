@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:brain_buddy/core/providers.dart';
 
 SquadMember _m(String uid, String name, int week, {bool synced = true}) => SquadMember(
       uid: uid,
@@ -26,15 +28,18 @@ Future<void> _open(WidgetTester tester, List<SquadMember> members, double textSc
   // The screen asks the native side to sync when it opens; there's none in a test.
   tester.binding.defaultBinaryMessenger
       .setMockMethodCallHandler(const MethodChannel('brain_buddy/native'), (_) async => null);
+  SharedPreferences.setMockInitialValues({});
+  final prefs = await SharedPreferences.getInstance();
   final squad = Squad(id: 's', name: 'Hgg', code: 'XFW72U', ownerUid: 'a', memberUids: [for (final m in members) m.uid]);
   await tester.pumpWidget(ProviderScope(
     overrides: [
+      prefsProvider.overrideWithValue(prefs),
       authUserProvider.overrideWith((ref) => Stream.value(null)),
       squadProvider('s').overrideWith((ref) => Stream.value(squad)),
       squadMembersProvider('s').overrideWith((ref) => Stream.value(members)),
     ],
     child: MediaQuery(
-      data: MediaQueryData(size: const Size(360, 740), textScaler: TextScaler.linear(textScale)),
+      data: MediaQueryData(size: const Size(360, 740), textScaler: TextScaler.linear(textScale), disableAnimations: true),
       child: const MaterialApp(home: SquadDetailScreen(squadId: 's')),
     ),
   ));
