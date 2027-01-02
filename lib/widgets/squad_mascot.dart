@@ -70,7 +70,8 @@ class MascotIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Semantics(
         label: '${mascot.name} mascot',
-        child: SizedBox.square(dimension: size, child: CustomPaint(painter: _MascotPainter(mascot))),
+        // Its own layer: it doesn't repaint with animations around it (skeletons, the podium).
+        child: RepaintBoundary(child: SizedBox.square(dimension: size, child: CustomPaint(painter: _MascotPainter(mascot)))),
       );
 }
 

@@ -91,7 +91,17 @@ const _lobes = [
 ];
 
 /// The brain's bumpy outline in an [s] × [s] box. Shared by the mascot and the squad mascots.
+/// Joining the lobes is slow on older phones, so each size is worked out once and kept.
 Path brainBodyPath(double s) {
+  final cached = _bodies[s];
+  if (cached != null) return cached;
+  if (_bodies.length > 40) _bodies.clear();
+  return _bodies[s] = _buildBody(s);
+}
+
+final _bodies = <double, Path>{};
+
+Path _buildBody(double s) {
   Path? path;
   for (final l in _lobes) {
     final p = Path()..addOval(Rect.fromCircle(center: Offset(l[0] * s, l[1] * s), radius: l[2] * s));
