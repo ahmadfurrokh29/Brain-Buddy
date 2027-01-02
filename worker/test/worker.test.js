@@ -1,7 +1,7 @@
 // Worker tests: cd worker && node --test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import worker, { verifyAppCheck } from '../src/index.js';
+import worker, { verifyAppCheck, nudgeTitle } from '../src/index.js';
 
 const kp = await crypto.subtle.generateKey(
   { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
@@ -38,4 +38,10 @@ test('enforce mode refuses a request without an App Check token', async () => {
 test('an oversized request is refused', async () => {
   const r = await worker.fetch(new Request('https://w/nudge', { method: 'POST', headers: { 'content-length': '50000' }, body: 'x' }), env, {});
   assert.equal(r.status, 413);
+});
+
+test('nudge title: a mascot id shows as a brain, an old emoji as it is', () => {
+  assert.equal(nudgeTitle('ninja', 'Sam'), '🧠 Nudge from Sam');
+  assert.equal(nudgeTitle('🦊', 'Sam'), '🦊 Nudge from Sam');
+  assert.equal(nudgeTitle(undefined, 'Sam'), '👋 Nudge from Sam');
 });

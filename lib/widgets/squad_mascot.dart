@@ -7,7 +7,11 @@ import 'brain_buddy.dart';
 
 enum MascotFace { happy, grin, wink, determined, zen, starEyes, heartEyes }
 
-enum MascotGear { sunglasses, glasses, crown, headband, partyHat, headphones, halo, gradCap, cap, ninja, bow }
+enum MascotGear {
+  sunglasses, glasses, crown, headband, partyHat, headphones, halo, gradCap, cap, ninja, bow,
+  // Pro mascots.
+  laurel, sparkles, helmet, wizardHat, heroMask, cape,
+}
 
 /// A squad's mascot: the Brain Bean brain in its own colour, with a face and something to wear.
 class SquadMascot {
@@ -16,7 +20,10 @@ class SquadMascot {
   final Color top, body, outline;
   final MascotFace face;
   final List<MascotGear> gear;
-  const SquadMascot(this.id, this.name, this.top, this.body, this.outline, this.face, [this.gear = const []]);
+  /// Only for Brain Bean Pro members.
+  final bool pro;
+  const SquadMascot(this.id, this.name, this.top, this.body, this.outline, this.face, [this.gear = const []]) : pro = false;
+  const SquadMascot.pro(this.id, this.name, this.top, this.body, this.outline, this.face, [this.gear = const []]) : pro = true;
 }
 
 /// Every mascot a squad can pick. The ids are saved on the squad, so never rename one.
@@ -35,12 +42,24 @@ const kSquadMascots = [
   SquadMascot('ninja', 'Ninja', Color(0xFFB9C1D0), Color(0xFF8D97AB), Color(0xFF555F75), MascotFace.determined, [MascotGear.ninja]),
 ];
 
+/// The Pro mascots: shiny, with bigger outfits. Ids are saved too, so never rename one.
+const kProMascots = [
+  SquadMascot.pro('legend', 'Legend', Color(0xFFFFF3C2), Color(0xFFFFC83D), Color(0xFFB8860B), MascotFace.grin, [MascotGear.laurel, MascotGear.sparkles]),
+  SquadMascot.pro('astro', 'Astro', Color(0xFFB7C0FF), Color(0xFF6673D9), Color(0xFF34408F), MascotFace.starEyes, [MascotGear.helmet]),
+  SquadMascot.pro('wizard', 'Wizard', Color(0xFFE2D4FF), Color(0xFFA27DF0), Color(0xFF6A46C2), MascotFace.wink, [MascotGear.wizardHat]),
+  SquadMascot.pro('hero', 'Hero', Color(0xFFFFB9B4), Color(0xFFFF5F5A), Color(0xFFC2302E), MascotFace.determined, [MascotGear.cape, MascotGear.heroMask]),
+];
+
 SquadMascot? mascotById(String? id) {
-  for (final m in kSquadMascots) {
+  for (final m in [...kSquadMascots, ...kProMascots]) {
     if (m.id == id) return m;
   }
   return null;
 }
+
+/// Tests turn this off to save pictures of the mascots: the test renderer hangs on this shadow.
+@visibleForTesting
+bool debugMascotShadows = true;
 
 /// A squad mascot, drawn in code at any size.
 class MascotIcon extends StatelessWidget {
@@ -68,8 +87,9 @@ class _MascotPainter extends CustomPainter {
     canvas.save();
     canvas.translate(s * 0.08, s * 0.12);
     canvas.scale(0.84);
+    if (m.gear.contains(MascotGear.cape)) _cape(canvas, s); // behind the brain
     final body = brainBodyPath(s);
-    canvas.drawShadow(body, Colors.black26, 3, false);
+    if (debugMascotShadows) canvas.drawShadow(body, Colors.black26, 3, false);
     canvas.drawPath(
       body,
       Paint()
@@ -84,6 +104,7 @@ class _MascotPainter extends CustomPainter {
 
     if (m.gear.contains(MascotGear.headphones)) _headphonesBand(canvas, s);
     if (m.gear.contains(MascotGear.ninja)) _ninjaBand(canvas, s);
+    if (m.gear.contains(MascotGear.heroMask)) _heroMask(canvas, s);
     _face(canvas, s);
     for (final g in m.gear) {
       switch (g) {
@@ -107,8 +128,18 @@ class _MascotPainter extends CustomPainter {
           _cap(canvas, s);
         case MascotGear.bow:
           _bow(canvas, s);
+        case MascotGear.laurel:
+          _laurel(canvas, s);
+        case MascotGear.sparkles:
+          _sparkles(canvas, s);
+        case MascotGear.helmet:
+          _helmet(canvas, s);
+        case MascotGear.wizardHat:
+          _wizardHat(canvas, s);
         case MascotGear.ninja:
-          break; // drawn under the face
+        case MascotGear.heroMask:
+        case MascotGear.cape:
+          break; // drawn under the face or behind the brain
       }
     }
     canvas.restore();
@@ -147,7 +178,7 @@ class _MascotPainter extends CustomPainter {
           _eye(canvas, left, eyeR * 0.9);
           _eye(canvas, right, eyeR * 0.9);
           // Brows angled down toward the middle.
-          final brow = _stroke(s, 0.028, m.gear.contains(MascotGear.ninja) ? Colors.white : _ink);
+          final brow = _stroke(s, 0.028, _masked ? Colors.white : _ink);
           canvas.drawLine(left.translate(-eyeR * 1.2, -eyeR * 1.7), left.translate(eyeR * 1.0, -eyeR * 1.1), brow);
           canvas.drawLine(right.translate(eyeR * 1.2, -eyeR * 1.7), right.translate(-eyeR * 1.0, -eyeR * 1.1), brow);
         case MascotFace.zen:
@@ -186,8 +217,11 @@ class _MascotPainter extends CustomPainter {
     }
   }
 
+  /// A mask over the eyes: the eyes are drawn white so they show on it.
+  bool get _masked => m.gear.contains(MascotGear.ninja) || m.gear.contains(MascotGear.heroMask);
+
   void _eye(Canvas canvas, Offset c, double r) {
-    if (m.gear.contains(MascotGear.ninja)) {
+    if (_masked) {
       // White eyes, so they show on the dark mask.
       canvas.drawOval(Rect.fromCenter(center: c, width: r * 2.4, height: r * 1.6), _fill(Colors.white));
       canvas.drawCircle(c.translate(r * 0.2, 0), r * 0.6, _fill(_ink));
@@ -383,6 +417,160 @@ class _MascotPainter extends CustomPainter {
     canvas.drawPath(left, _fill(pink));
     canvas.drawPath(right, _fill(pink));
     canvas.drawCircle(c, s * 0.035, _fill(const Color(0xFFD92E5E)));
+  }
+
+  // ---------------------------------------------------------------- Pro gear
+
+  /// A green laurel wreath around the lower half, like a champion's: two branches that meet in a red bow.
+  void _laurel(Canvas canvas, double s) {
+    const leaf = Color(0xFF5FA83A), dark = Color(0xFF3F7D22);
+    final center = Offset(s * 0.5, s * 0.50);
+    final rx = s * 0.52, ry = s * 0.50;
+    Offset at(double a, [double out = 0]) => center + Offset(math.cos(a) * (rx + out), math.sin(a) * (ry + out));
+    for (final side in [-1.0, 1.0]) {
+      // The branch: from the bottom middle up the side.
+      final stem = Path()..moveTo(at(math.pi / 2).dx, at(math.pi / 2).dy);
+      for (var t = 0.0; t <= 2.05; t += 0.05) {
+        final p = at(math.pi / 2 + side * t);
+        stem.lineTo(p.dx, p.dy);
+      }
+      canvas.drawPath(stem, _stroke(s, 0.016, dark));
+      for (var i = 0; i < 7; i++) {
+        final a = math.pi / 2 + side * (0.28 + i * 0.27);
+        for (final out in [-1.0, 1.0]) {
+          final p = at(a, out * s * 0.035);
+          canvas.save();
+          canvas.translate(p.dx, p.dy);
+          // Along the branch, leaning out and toward the branch's tip.
+          canvas.rotate(a + side * math.pi / 2 - side * out * 0.55);
+          canvas.drawOval(Rect.fromCenter(center: Offset.zero, width: s * 0.10, height: s * 0.045), _fill(out < 0 ? dark : leaf));
+          canvas.restore();
+        }
+      }
+    }
+    // The bow where the branches meet.
+    final bow = at(math.pi / 2);
+    const red = Color(0xFFFF4D5E);
+    for (final side in [-1.0, 1.0]) {
+      canvas.drawPath(
+        Path()
+          ..moveTo(bow.dx, bow.dy)
+          ..lineTo(bow.dx + side * s * 0.08, bow.dy - s * 0.04)
+          ..lineTo(bow.dx + side * s * 0.08, bow.dy + s * 0.04)
+          ..close(),
+        _fill(red),
+      );
+    }
+    canvas.drawCircle(bow, s * 0.022, _fill(const Color(0xFFD0303E)));
+  }
+
+  /// Little four-point glints around a shiny brain.
+  void _sparkles(Canvas canvas, double s) {
+    void glint(Offset c, double r) {
+      final p = Path()
+        ..moveTo(c.dx, c.dy - r)
+        ..quadraticBezierTo(c.dx, c.dy, c.dx + r, c.dy)
+        ..quadraticBezierTo(c.dx, c.dy, c.dx, c.dy + r)
+        ..quadraticBezierTo(c.dx, c.dy, c.dx - r, c.dy)
+        ..quadraticBezierTo(c.dx, c.dy, c.dx, c.dy - r)
+        ..close();
+      canvas.drawPath(p, _fill(Colors.white));
+      canvas.drawPath(p, _stroke(s, 0.008, const Color(0xFFE0A800)));
+    }
+
+    glint(Offset(s * 0.12, s * 0.10), s * 0.07);
+    glint(Offset(s * 0.90, s * 0.20), s * 0.055);
+    glint(Offset(s * 0.30, s * 0.30), s * 0.04);
+    glint(Offset(s * 0.78, s * 0.70), s * 0.035);
+  }
+
+  /// A round glass space helmet with a shine and an antenna.
+  void _helmet(Canvas canvas, double s) {
+    final c = Offset(s * 0.5, s * 0.48);
+    final r = s * 0.56;
+    canvas.drawCircle(c, r, _fill(Colors.white.withValues(alpha: 0.16)));
+    canvas.drawCircle(c, r, _stroke(s, 0.03, const Color(0xFFDCE3F2)));
+    canvas.drawCircle(c, r, _stroke(s, 0.01, const Color(0xFF8C97B5)));
+    canvas.drawArc(Rect.fromCircle(center: c, radius: r * 0.82), math.pi * 1.12, math.pi * 0.32, false, _stroke(s, 0.04, Colors.white.withValues(alpha: 0.85)));
+    canvas.drawCircle(c.translate(-r * 0.62, -r * 0.18), s * 0.02, _fill(Colors.white.withValues(alpha: 0.85)));
+    // Collar.
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(Rect.fromCenter(center: Offset(s * 0.5, c.dy + r * 0.98), width: s * 0.52, height: s * 0.09), Radius.circular(s * 0.045)),
+      _fill(const Color(0xFFDCE3F2)),
+    );
+    // Antenna.
+    canvas.drawLine(Offset(s * 0.66, c.dy - r * 0.93), Offset(s * 0.74, c.dy - r * 1.18), _stroke(s, 0.018, const Color(0xFF8C97B5)));
+    canvas.drawCircle(Offset(s * 0.745, c.dy - r * 1.2), s * 0.03, _fill(const Color(0xFFFF4D7D)));
+  }
+
+  /// A tall, slightly bent wizard hat with a moon and stars.
+  void _wizardHat(Canvas canvas, double s) {
+    const navy = Color(0xFF2E3A8C), gold = Color(0xFFFFC233);
+    final hat = Path()
+      ..moveTo(s * 0.28, s * 0.17)
+      ..quadraticBezierTo(s * 0.44, s * 0.02, s * 0.50, s * -0.12)
+      ..quadraticBezierTo(s * 0.60, s * -0.16, s * 0.70, s * -0.08)
+      ..quadraticBezierTo(s * 0.60, s * -0.06, s * 0.58, s * 0.02)
+      ..quadraticBezierTo(s * 0.62, s * 0.10, s * 0.72, s * 0.17)
+      ..close();
+    canvas.drawPath(hat, _fill(navy));
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(Rect.fromCenter(center: Offset(s * 0.50, s * 0.175), width: s * 0.62, height: s * 0.07), Radius.circular(s * 0.035)),
+      _fill(navy),
+    );
+    canvas.drawLine(Offset(s * 0.31, s * 0.14), Offset(s * 0.69, s * 0.14), _stroke(s, 0.02, gold));
+    _star(canvas, Offset(s * 0.47, s * 0.06), s * 0.035, gold);
+    _star(canvas, Offset(s * 0.57, s * -0.03), s * 0.022, gold);
+    // A moon.
+    final moon = Path()
+      ..addOval(Rect.fromCircle(center: Offset(s * 0.61, s * 0.08), radius: s * 0.03))
+      ..addOval(Rect.fromCircle(center: Offset(s * 0.625, s * 0.07), radius: s * 0.025));
+    moon.fillType = PathFillType.evenOdd;
+    canvas.drawPath(moon, _fill(gold));
+    canvas.drawCircle(Offset(s * 0.71, s * -0.08), s * 0.025, _fill(gold));
+  }
+
+  /// A superhero mask across the eyes.
+  void _heroMask(Canvas canvas, double s) {
+    const blue = Color(0xFF2B3A8F);
+    final mask = Path()
+      ..moveTo(s * 0.22, s * 0.47)
+      ..quadraticBezierTo(s * 0.30, s * 0.41, s * 0.42, s * 0.43)
+      ..quadraticBezierTo(s * 0.50, s * 0.46, s * 0.58, s * 0.43)
+      ..quadraticBezierTo(s * 0.70, s * 0.41, s * 0.78, s * 0.47)
+      ..quadraticBezierTo(s * 0.74, s * 0.58, s * 0.62, s * 0.57)
+      ..quadraticBezierTo(s * 0.54, s * 0.56, s * 0.50, s * 0.52)
+      ..quadraticBezierTo(s * 0.46, s * 0.56, s * 0.38, s * 0.57)
+      ..quadraticBezierTo(s * 0.26, s * 0.58, s * 0.22, s * 0.47)
+      ..close();
+    canvas.drawPath(mask, _fill(blue));
+  }
+
+  /// A flowing cape behind the brain.
+  void _cape(Canvas canvas, double s) {
+    const blue = Color(0xFF3346B8), dark = Color(0xFF22308A);
+    final cape = Path()
+      ..moveTo(s * 0.24, s * 0.30)
+      ..quadraticBezierTo(s * 0.02, s * 0.62, s * -0.04, s * 1.02)
+      ..quadraticBezierTo(s * 0.12, s * 0.94, s * 0.26, s * 1.03)
+      ..quadraticBezierTo(s * 0.40, s * 0.95, s * 0.52, s * 1.04)
+      ..quadraticBezierTo(s * 0.66, s * 0.95, s * 0.80, s * 1.03)
+      ..quadraticBezierTo(s * 0.92, s * 0.95, s * 1.04, s * 1.0)
+      ..quadraticBezierTo(s * 0.98, s * 0.60, s * 0.76, s * 0.30)
+      ..close();
+    canvas.drawPath(cape, _fill(blue));
+    canvas.drawPath(
+      Path()
+        ..moveTo(s * 0.30, s * 0.55)
+        ..quadraticBezierTo(s * 0.22, s * 0.80, s * 0.26, s * 1.0),
+      _stroke(s, 0.02, dark),
+    );
+    canvas.drawPath(
+      Path()
+        ..moveTo(s * 0.70, s * 0.55)
+        ..quadraticBezierTo(s * 0.78, s * 0.80, s * 0.80, s * 1.0),
+      _stroke(s, 0.02, dark),
+    );
   }
 
   @override

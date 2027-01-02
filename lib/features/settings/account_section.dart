@@ -9,6 +9,7 @@ import '../../core/providers.dart';
 import '../../core/squads.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
+import '../../widgets/user_avatar.dart';
 import '../game/game_store.dart';
 import '../onboarding/sign_in_screen.dart' show signInWithGoogleFlow;
 import '../squads/squads_screen.dart' show ProfileForm;
@@ -72,7 +73,7 @@ class _AccountSectionState extends ConsumerState<AccountSection> {
             )
           else
             ListTile(
-              leading: Text(profile?.avatar ?? '🙂', style: const TextStyle(fontSize: 26)),
+              leading: UserAvatar(avatar: profile?.avatar, size: 44),
               title: Text(profile?.name ?? 'Set a nickname'),
               subtitle: Text(user.email ?? 'Google account'),
               trailing: Icon(Icons.edit_rounded, color: context.accent),

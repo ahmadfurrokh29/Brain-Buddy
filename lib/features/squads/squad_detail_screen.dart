@@ -12,6 +12,7 @@ import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/skeleton.dart';
 import '../../widgets/squad_mascot.dart';
+import '../../widgets/user_avatar.dart';
 import '../game/game_rules.dart';
 
 /// One squad: weekly leaderboard (fewest reels wins), last week's winner, invite code.
@@ -179,8 +180,14 @@ class _Board extends ConsumerWidget {
               const Text('🏆', style: TextStyle(fontSize: 28)),
               const SizedBox(width: 10),
               Expanded(
-                child: Text('Last week\'s winner: ${winner.avatar} ${winner.name} with ${winner.prevWeekWatched} reels',
-                    style: const TextStyle(fontWeight: FontWeight.w800)),
+                child: Text.rich(
+                  TextSpan(children: [
+                    const TextSpan(text: 'Last week\'s winner: '),
+                    WidgetSpan(alignment: PlaceholderAlignment.middle, child: UserAvatar(avatar: winner.avatar, size: 24)),
+                    TextSpan(text: ' ${winner.name} with ${winner.prevWeekWatched} reels'),
+                  ]),
+                  style: const TextStyle(fontWeight: FontWeight.w800),
+                ),
               ),
             ]),
           ),
@@ -362,17 +369,7 @@ class _Podium extends StatelessWidget {
         Column(mainAxisSize: MainAxisSize.min, children: [
           Text(_medals[i], style: TextStyle(fontSize: first ? 24 : 20)),
           const SizedBox(height: 2),
-          Container(
-            width: avatar,
-            height: avatar,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: p.isMe ? BB.mint.withValues(alpha: 0.22) : BB.mintLight.withValues(alpha: 0.6),
-              border: p.isMe ? Border.all(color: BB.mint, width: 2.5) : null,
-            ),
-            child: Text(p.m.avatar, style: TextStyle(fontSize: avatar * 0.52)),
-          ),
+          UserAvatar(avatar: p.m.avatar, size: avatar, highlight: p.isMe),
           const SizedBox(height: 6),
           Text(p.name,
               maxLines: 1,
@@ -411,7 +408,11 @@ Future<void> _showMember(BuildContext context, _Member p) {
       child: Padding(
         padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('${_medals[p.rank - 1]}  ${p.m.avatar}', textAlign: TextAlign.center, style: const TextStyle(fontSize: 40)),
+          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Text(_medals[p.rank - 1], style: const TextStyle(fontSize: 36)),
+            const SizedBox(width: 10),
+            UserAvatar(avatar: p.m.avatar, size: 64),
+          ]),
           const SizedBox(height: 8),
           Text(p.isMe ? '${p.m.name} (you)' : p.m.name,
               textAlign: TextAlign.center, style: Theme.of(sheet).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
@@ -468,7 +469,7 @@ class _MemberRow extends StatelessWidget {
                 width: 24,
                 child: Text(p.synced ? '${p.rank}' : '', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
               ),
-              Text(p.m.avatar, style: const TextStyle(fontSize: 26)),
+              UserAvatar(avatar: p.m.avatar, size: 36),
             ]),
           ),
         ),

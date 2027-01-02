@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../features/game/game_store.dart';
 import 'app_data.dart';
+import 'avatars.dart';
 import 'native_bridge.dart';
 import 'nudges.dart';
 import 'providers.dart';
@@ -22,7 +23,8 @@ const kMaxSquadsPerUser = 10;
 const _tooManySquads = SquadException('You can be in up to $kMaxSquadsPerUser squads. Leave one to join or start another.');
 
 /// Avatars to choose from. No photos are uploaded.
-const kAvatars = ['🦊', '🐼', '🐯', '🐸', '🐙', '🦄', '🐧', '🐨', '🦁', '🐵', '🐳', '🦉'];
+/// A new profile's picture: the first free Brain Bean mascot (see avatars.dart).
+const kDefaultAvatar = 'classic';
 
 class Squad {
   final String id;
@@ -212,7 +214,13 @@ class SquadsRepo {
     final d = await db.collection('users').doc(uid).get();
     final m = d.data();
     if (m == null || (m['name'] as String?)?.isNotEmpty != true) return null;
-    return Profile(m['name'] as String, m['avatar'] as String? ?? kAvatars.first);
+    final saved = m['avatar'] as String?;
+    final p = Profile(m['name'] as String, avatarMascot(saved).id);
+    // An emoji from before mascots: save the mascot it became, so friends see it too.
+    if (isOldAvatar(saved)) {
+      saveProfile(p).catchError((Object e) => debugPrint('BrainBuddy profile: could not move to a mascot: $e'));
+    }
+    return p;
   }
 
   /// Saves the nickname/avatar and updates it in every Squad.

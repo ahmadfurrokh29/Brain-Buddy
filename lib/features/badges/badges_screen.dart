@@ -8,11 +8,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/avatars.dart';
 import '../../core/badges.dart';
 import '../../core/haptics.dart';
 import '../../core/providers.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
+import '../../widgets/squad_mascot.dart';
 import '../game/game_screen.dart';
 
 /// A badge as a coloured circle with its emoji. Locked: grey, faded, with a small lock.
@@ -229,6 +231,14 @@ void showBadgeDetails(BuildContext context, WidgetRef ref, BadgeDef b, String? e
             Text(b.name, style: t.headlineSmall, textAlign: TextAlign.center),
             const SizedBox(height: 4),
             Text(b.description, textAlign: TextAlign.center, style: TextStyle(color: dialog.muted)),
+            for (final m in mascotsUnlockedBy([b.id])) ...[
+              const SizedBox(height: 12),
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                MascotIcon(mascot: m, size: 32),
+                const SizedBox(width: 6),
+                Flexible(child: Text('Unlocks the ${m.name} mascot', style: const TextStyle(fontWeight: FontWeight.w700))),
+              ]),
+            ],
             const SizedBox(height: 12),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -323,6 +333,7 @@ class _CelebrationState extends State<_Celebration> {
     final t = Theme.of(context).textTheme;
     final main = widget.badges.first;
     final more = widget.badges.length - 1;
+    final mascots = mascotsUnlockedBy(widget.badges.map((b) => b.id));
     return Stack(alignment: Alignment.center, children: [
       Material(
         color: Colors.transparent,
@@ -351,6 +362,10 @@ class _CelebrationState extends State<_Celebration> {
                   BadgeIcon(badge: b, earned: true, size: 44).animate().fadeIn(delay: (400 + 80 * i).ms).scale(begin: const Offset(0.5, 0.5)),
               ]),
             ],
+            if (mascots.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              _MascotUnlocked(mascots: mascots).animate().fadeIn(delay: 500.ms).slideY(begin: 0.2),
+            ],
             const SizedBox(height: 20),
             FilledButton(
               onPressed: () {
@@ -377,5 +392,31 @@ class _CelebrationState extends State<_Celebration> {
         ),
       ),
     ]);
+  }
+}
+
+/// In the badge celebration: the profile mascots this badge unlocked.
+class _MascotUnlocked extends StatelessWidget {
+  final List<SquadMascot> mascots;
+  const _MascotUnlocked({required this.mascots});
+
+  @override
+  Widget build(BuildContext context) {
+    final names = mascots.map((m) => m.name).join(' and ');
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 14, 10),
+      decoration: BoxDecoration(color: BB.mint.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(18)),
+      child: Row(children: [
+        for (final m in mascots) MascotIcon(mascot: m, size: 48),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(mascots.length > 1 ? 'New mascots unlocked!' : 'New mascot unlocked!',
+                style: TextStyle(fontWeight: FontWeight.w800, color: context.accent)),
+            Text('$names. ${mascots.length > 1 ? 'Pick one' : 'Pick it'} from your name in Settings.', style: TextStyle(color: context.muted, fontSize: 13)),
+          ]),
+        ),
+      ]),
+    );
   }
 }

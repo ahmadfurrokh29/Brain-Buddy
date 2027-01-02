@@ -111,7 +111,6 @@ export default {
       if (!pushToken) return json({ error: 'friend has no notifications' }, 404);
 
       const name = sender?.fields?.name?.stringValue ?? 'A friend';
-      const avatar = sender?.fields?.avatar?.stringValue ?? '👋';
 
       const send = await timed(`https://fcm.googleapis.com/v1/projects/${projectId}/messages:send`, {
         method: 'POST',
@@ -119,7 +118,7 @@ export default {
         body: JSON.stringify({
           message: {
             token: pushToken,
-            notification: { title: `${avatar} Nudge from ${name}`, body: 'Time to put the reels down? Your squad believes in you!' },
+            notification: { title: nudgeTitle(sender?.fields?.avatar?.stringValue, name), body: 'Time to put the reels down? Your squad believes in you!' },
             data: { type: 'nudge', squadId, fromName: name },
             android: { priority: 'high', notification: { channel_id: 'nudges' } },
           },
@@ -250,6 +249,15 @@ async function parentAlert(request, env, ctx) {
  * An alert's notification: a short title for what happened and one line of detail (Firestore REST fields).
  * The app words its alert list the same way (lib/core/parent_control.dart, ParentAlert).
  */
+/**
+ * A nudge's title. Profile pictures are Brain Bean mascots now, saved by id ("classic", "ninja"): those show
+ * as a brain. Older apps still save an emoji, which is shown as it is.
+ */
+export function nudgeTitle(avatar, name) {
+  const face = !avatar ? '👋' : /^[a-z]{1,16}$/.test(avatar) ? '🧠' : avatar;
+  return `${face} Nudge from ${name}`;
+}
+
 export function alertParts(f) {
   switch (f.type?.stringValue) {
     case 'clock': {

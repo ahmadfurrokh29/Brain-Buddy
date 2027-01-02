@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/avatars.dart';
+import '../../core/badges.dart';
 import '../../core/models.dart';
 import '../../core/squads.dart';
 import '../../theme/app_theme.dart';
@@ -9,7 +11,9 @@ import '../../widgets/brain_buddy.dart';
 import '../../widgets/common.dart';
 import '../../widgets/skeleton.dart';
 import '../../widgets/squad_mascot.dart';
+import '../../widgets/user_avatar.dart';
 import '../onboarding/sign_in_screen.dart' show signInWithGoogleFlow;
+import '../settings/account_section.dart' show isProProvider;
 
 /// Squads tab: sign in, set a nickname, then create or join squads.
 class SquadsScreen extends ConsumerWidget {
@@ -104,7 +108,7 @@ class ProfileForm extends ConsumerStatefulWidget {
 class _ProfileFormState extends ConsumerState<ProfileForm> {
   // First time: suggest the Google first name. It can be changed; no real name is needed.
   late final _name = TextEditingController(text: widget.initial?.name ?? ref.read(squadsRepoProvider).suggestedNickname());
-  late String _avatar = widget.initial?.avatar ?? kAvatars.first;
+  late String _avatar = avatarMascot(widget.initial?.avatar ?? kDefaultAvatar).id;
   bool _busy = false;
 
   @override
@@ -142,15 +146,11 @@ class _ProfileFormState extends ConsumerState<ProfileForm> {
         onChanged: (_) => setState(() {}),
       ),
       const SizedBox(height: 8),
-      Wrap(spacing: 8, runSpacing: 8, children: [
-        for (final a in kAvatars)
-          ChoiceChip(
-            label: Text(a, style: const TextStyle(fontSize: 22)),
-            selected: _avatar == a,
-            showCheckmark: false,
-            onSelected: (_) => setState(() => _avatar = a),
-          ),
-      ]),
+      Text('Your mascot', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
+      const SizedBox(height: 2),
+      Text('Earn badges to unlock more.', style: TextStyle(color: context.muted)),
+      const SizedBox(height: 10),
+      AvatarPicker(selected: _avatar, onPicked: (id) => setState(() => _avatar = id)),
       const SizedBox(height: 20),
       FilledButton(onPressed: valid && !_busy ? _save : null, child: const Text('Save')),
       // Signed in with the wrong Google account? Go back before anything is saved.
@@ -187,8 +187,8 @@ class _SquadList extends ConsumerWidget {
       error: (e, _) => Center(child: Padding(padding: const EdgeInsets.all(24), child: Text('Could not load squads: $e'))),
       data: (list) => ListView(padding: const EdgeInsets.fromLTRB(20, 0, 20, 24), children: [
         Row(children: [
-          Text(me.avatar, style: const TextStyle(fontSize: 28)),
-          const SizedBox(width: 8),
+          UserAvatar(avatar: me.avatar, size: 40),
+          const SizedBox(width: 10),
           Expanded(child: Text('Hi ${me.name}!', style: Theme.of(context).textTheme.titleLarge)),
         ]),
         const SizedBox(height: 12),
@@ -281,7 +281,7 @@ class _SquadCard extends ConsumerWidget {
     return BBCard(
       onTap: () => context.push('/squads/${squad.id}'),
       child: Row(children: [
-        SquadBadge(squad: squad, fallback: ranked.isEmpty ? '👥' : ranked.first.avatar),
+        SquadBadge(squad: squad, fallback: ranked.isEmpty ? null : ranked.first.avatar),
         const SizedBox(width: 12),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -310,19 +310,132 @@ class _SquadCard extends ConsumerWidget {
 /// A squad's picture: its mascot, or (for squads made before mascots) [fallback], the leader's avatar.
 class SquadBadge extends StatelessWidget {
   final Squad squad;
-  final String fallback;
+  final String? fallback;
   final double radius;
   const SquadBadge({super.key, required this.squad, required this.fallback, this.radius = 24});
 
   @override
   Widget build(BuildContext context) {
-    final mascot = mascotById(squad.icon);
+    final mascot = mascotById(squad.icon) ?? (fallback == null ? null : avatarMascot(fallback));
     return CircleAvatar(
       radius: radius,
       backgroundColor: BB.mintLight,
       child: mascot != null
           ? MascotIcon(mascot: mascot, size: radius * 1.7)
-          : Text(fallback, style: TextStyle(fontSize: radius * 0.92)),
+          : Text('👥', style: TextStyle(fontSize: radius * 0.92)),
     );
   }
 }
+
+/// The profile mascots in a grid. Locked ones are greyed out with a lock; tapping one says how to get it.
+class AvatarPicker extends ConsumerStatefulWidget {
+  final String selected;
+  final ValueChanged<String> onPicked;
+  const AvatarPicker({super.key, required this.selected, required this.onPicked});
+
+  @override
+  ConsumerState<AvatarPicker> createState() => _AvatarPickerState();
+}
+
+class _AvatarPickerState extends ConsumerState<AvatarPicker> {
+  String? _hint;
+
+  @override
+  Widget build(BuildContext context) {
+    final earned = ref.watch(badgesProvider).value?.earned.keys.toSet() ?? const <String>{};
+    final isPro = ref.watch(isProProvider);
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      GridView.count(
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        crossAxisCount: 4,
+        mainAxisSpacing: 8,
+        crossAxisSpacing: 8,
+        childAspectRatio: 0.78,
+        children: [
+          for (final m in kAvatarMascots) _tile(context, m, mascotUnlocked(m, earned, isPro: isPro)),
+        ],
+      ),
+      AnimatedSize(
+        duration: const Duration(milliseconds: 200),
+        child: _hint == null
+            ? const SizedBox(width: double.infinity)
+            : Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Row(children: [
+                  Icon(Icons.lock_rounded, size: 16, color: context.accent),
+                  const SizedBox(width: 6),
+                  Expanded(child: Text(_hint!, style: TextStyle(color: context.accent, fontWeight: FontWeight.w700))),
+                ]),
+              ),
+      ),
+    ]);
+  }
+
+  Widget _tile(BuildContext context, SquadMascot m, bool open) {
+    final picked = widget.selected == m.id;
+    return Semantics(
+      button: true,
+      selected: picked,
+      label: open ? m.name : '${m.name}, locked',
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () {
+          if (open) {
+            setState(() => _hint = null);
+            widget.onPicked(m.id);
+          } else {
+            setState(() => _hint = unlockHint(m));
+          }
+        },
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            color: picked ? BB.mint.withValues(alpha: 0.15) : null,
+            border: Border.all(color: picked ? BB.mint : Colors.transparent, width: 2),
+          ),
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Flexible(
+              child: FittedBox(
+                child: Stack(clipBehavior: Clip.none, children: [
+                  Opacity(
+                    opacity: open ? 1 : 0.45,
+                    child: ColorFiltered(
+                      colorFilter: open
+                          ? const ColorFilter.mode(Colors.transparent, BlendMode.dst)
+                          : const ColorFilter.matrix(_greyscale),
+                      child: MascotIcon(mascot: m, size: 56),
+                    ),
+                  ),
+                  if (!open)
+                    Positioned(
+                      right: -2,
+                      bottom: 0,
+                      child: CircleAvatar(
+                        radius: 10,
+                        backgroundColor: m.pro ? const Color(0xFFFFC233) : context.muted,
+                        child: Icon(m.pro ? Icons.workspace_premium_rounded : Icons.lock_rounded, size: 12, color: Colors.white),
+                      ),
+                    ),
+                ]),
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(m.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: open ? null : context.muted)),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+const _greyscale = <double>[
+  0.2126, 0.7152, 0.0722, 0, 0,
+  0.2126, 0.7152, 0.0722, 0, 0,
+  0.2126, 0.7152, 0.0722, 0, 0,
+  0, 0, 0, 1, 0,
+];
