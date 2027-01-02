@@ -409,107 +409,195 @@ async function listNames(collectionUrl, auth) {
 
 // ------------------------------------------------------------------ daily squad clean-up
 
-/** Removes inactive members from every squad. [http] is fetch (swappable in tests). */
+/**
+ * The nightly job: removes inactive members from every squad, and once a week judges each squad's plant.
+ * Everything is read and written in bulk (all squads, all members, all plant counts, then a few commits),
+ * so one run stays within the free plan's request limit even with thousands of squads.
+ * [http] is fetch (swappable in tests).
+ */
 export async function cleanUpSquads(env, http, now = Date.now()) {
-  const result = { squads: 0, membersRemoved: 0, squadsDeleted: 0, stoppedEarly: false };
-  let requests = 0;
+  const result = { squads: 0, membersRemoved: 0, squadsDeleted: 0, plants: 0, requests: 0, stoppedEarly: false };
   const call = async (url, init) => {
-    requests++;
+    if (result.requests + 1 > CLEANUP_REQUEST_BUDGET) throw new BudgetSpent();
+    result.requests++;
     return http(url, init);
   };
   const token = await accessToken(JSON.parse(env.FIREBASE_SERVICE_ACCOUNT));
-  requests++; // the token request
+  result.requests++; // the token request
   const auth = { Authorization: `Bearer ${token}` };
+  const jsonHeaders = { ...auth, 'Content-Type': 'application/json' };
   const base = `https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents`;
 
-  let pageToken = '';
-  do {
-    const r = await call(`${base}/squads?pageSize=100${pageToken ? `&pageToken=${pageToken}` : ''}`, { headers: auth });
-    if (!r.ok) throw new Error(`listing squads failed: ${r.status}`);
-    const page = await r.json();
-    for (const squad of page.documents ?? []) {
-      // Each squad needs up to 3 requests (read members, the plant's saved counts once a week, one commit).
-      if (requests + 3 > CLEANUP_REQUEST_BUDGET) {
-        result.stoppedEarly = true;
-        return result;
-      }
+  try {
+    // 1. Every squad.
+    const squads = [];
+    let pageToken = '';
+    do {
+      const r = await call(`${base}/squads?pageSize=300${pageToken ? `&pageToken=${pageToken}` : ''}`, { headers: auth });
+      if (!r.ok) throw new Error(`listing squads failed: ${r.status}`);
+      const page = await r.json();
+      squads.push(...(page.documents ?? []));
+      pageToken = page.nextPageToken ?? '';
+    } while (pageToken);
+    if (squads.length === 0) return result;
+
+    // 2. Every squad's members, in one query across all squads (pages of 1000).
+    const membersOf = await allMembers(base, jsonHeaders, call, squads, auth);
+
+    // 3. Who's inactive, and which squads' plants are due this week.
+    const week = previousWeekKey(now);
+    const plans = squads.map((squad) => {
+      const f = squad.fields ?? {};
+      const memberUids = (f.memberUids?.arrayValue?.values ?? []).map((v) => v.stringValue);
+      const members = membersOf.get(squad.name) ?? [];
+      const lastSeen = new Map(members.map((m) => [m.name.split('/').pop(), Date.parse(m.updateTime)]));
+      const created = Date.parse(squad.createTime);
+      const inactive = memberUids.filter((uid) => now - (lastSeen.get(uid) ?? created) > INACTIVE_MS);
+      const keep = memberUids.filter((uid) => !inactive.includes(uid));
+      const plant = readPlant(f.plant);
+      const plantDue = keep.length > 0 && plant?.week !== week;
+      return { squad, f, memberUids, members, inactive, keep, plant, plantDue };
+    });
+
+    // 4. Last week's saved plant counts for the squads that are due (batches of 100).
+    const saved = await batchGetCounts(base, jsonHeaders, call, plans.filter((p) => p.plantDue).map((p) => `${p.squad.name}/private/plant`));
+
+    // 5. All the changes.
+    const writes = [];
+    const dbDocs = base.replace('https://firestore.googleapis.com/v1/', '');
+    for (const p of plans) {
       result.squads++;
-      await cleanSquad(squad, base, auth, now, call, result);
+      const { squad, f, members, inactive, keep } = p;
+      const squadWrite = { update: { name: squad.name, fields: {} }, updateMask: { fieldPaths: [] } };
+      if (inactive.length > 0 && keep.length === 0) {
+        // Nobody left: delete the squad, its invite code, its plant's counts and everyone's numbers.
+        for (const m of members) writes.push({ delete: m.name });
+        const code = f.code?.stringValue;
+        if (code) writes.push({ delete: `${dbDocs}/codes/${code}` });
+        writes.push({ delete: `${squad.name}/private/plant` });
+        writes.push({ delete: squad.name });
+        result.squadsDeleted++;
+        result.membersRemoved += inactive.length;
+        continue;
+      }
+      if (inactive.length > 0) {
+        squadWrite.update.fields.memberUids = { arrayValue: { values: keep.map((uid) => ({ stringValue: uid })) } };
+        squadWrite.updateMask.fieldPaths.push('memberUids');
+        if (inactive.includes(f.ownerUid?.stringValue)) {
+          // The owner left for good: the longest-standing remaining member takes over.
+          squadWrite.update.fields.ownerUid = { stringValue: keep[0] };
+          squadWrite.updateMask.fieldPaths.push('ownerUid');
+        }
+        const hasNumbers = new Set(members.map((m) => m.name.split('/').pop()));
+        for (const uid of inactive) if (hasNumbers.has(uid)) writes.push({ delete: `${squad.name}/members/${uid}` });
+        result.membersRemoved += inactive.length;
+      }
+      if (p.plantDue) {
+        const active = members.filter((m) => keep.includes(m.name.split('/').pop()));
+        const lastCounts = saved.get(`${squad.name}/private/plant`) ?? {};
+        const next = Date.parse(squad.createTime) >= weekEndMs(week)
+          ? { plant: { ...newPlant(), week }, counts: {} } // made after that week ended: starts as a seed
+          : judgePlant(p.plant ?? newPlant(), active.map((m) => memberWeek(m, week, lastCounts)), week);
+        squadWrite.update.fields.plant = plantValue(next.plant);
+        squadWrite.updateMask.fieldPaths.push('plant');
+        writes.push({ update: { name: `${squad.name}/private/plant`, fields: { counts: countsValue(next.counts), week: { stringValue: week } } } });
+        result.plants++;
+      }
+      // Only the fields in the mask change, and only if the squad still exists (it could be deleted meanwhile).
+      if (squadWrite.updateMask.fieldPaths.length > 0) writes.push({ ...squadWrite, currentDocument: { exists: true } });
     }
-    pageToken = page.nextPageToken ?? '';
-  } while (pageToken);
+
+    // 6. Save, up to 400 changes per request. Each change stands alone: one that can't be made (a squad
+    // deleted in the meantime) doesn't stop the others. A squad's changes stay in the same request.
+    for (const chunk of chunkWrites(writes, 400)) {
+      const r = await call(`${base}:batchWrite`, { method: 'POST', headers: jsonHeaders, body: JSON.stringify({ writes: chunk }) });
+      if (!r.ok) {
+        console.log('squad clean-up save failed', r.status, await r.text());
+        continue;
+      }
+      const failed = ((await r.json()).status ?? []).filter((st) => st.code && st.code !== 0).length;
+      if (failed > 0) console.log('squad clean-up: changes not made', failed);
+    }
+  } catch (e) {
+    if (!(e instanceof BudgetSpent)) throw e;
+    result.stoppedEarly = true;
+  }
   return result;
 }
 
-async function cleanSquad(squad, base, auth, now, call, result) {
-  const squadUrl = `https://firestore.googleapis.com/v1/${squad.name}`;
-  const f = squad.fields ?? {};
-  const memberUids = (f.memberUids?.arrayValue?.values ?? []).map((v) => v.stringValue);
-  const ownerUid = f.ownerUid?.stringValue;
-  const code = f.code?.stringValue;
+class BudgetSpent extends Error {}
 
-  // When each member's app last wrote its numbers (or joined). Someone with no numbers yet counts from
-  // when the squad was made.
-  const r = await call(`${squadUrl}/members?pageSize=50`, { headers: auth });
-  if (!r.ok) return;
-  const members = (await r.json()).documents ?? [];
-  const lastSeen = new Map(members.map((m) => [m.name.split('/').pop(), Date.parse(m.updateTime)]));
-  const created = Date.parse(squad.createTime);
-  const inactive = memberUids.filter((uid) => now - (lastSeen.get(uid) ?? created) > INACTIVE_MS);
-  const keep = memberUids.filter((uid) => !inactive.includes(uid));
-  const writes = [];
-  if (inactive.length > 0 && keep.length === 0) {
-    // Nobody left: delete the squad, its invite code, its plant's counts and everyone's numbers in one go.
-    for (const m of members) writes.push({ delete: m.name });
-    if (code) writes.push({ delete: `${base.replace('https://firestore.googleapis.com/v1/', '')}/codes/${code}` });
-    writes.push({ delete: `${squad.name}/private/plant` });
-    writes.push({ delete: squad.name });
-    result.squadsDeleted++;
-  } else if (inactive.length > 0) {
-    const fields = { memberUids: { arrayValue: { values: keep.map((uid) => ({ stringValue: uid })) } } };
-    const mask = ['memberUids'];
-    if (inactive.includes(ownerUid)) {
-      // The owner left for good: the longest-standing remaining member takes over.
-      fields.ownerUid = { stringValue: keep[0] };
-      mask.push('ownerUid');
-    }
-    writes.push({ update: { name: squad.name, fields }, updateMask: { fieldPaths: mask } });
-    for (const uid of inactive) if (lastSeen.has(uid)) writes.push({ delete: `${squad.name}/members/${uid}` });
-  }
-  result.membersRemoved += inactive.length;
-
-  // Once a week: does the squad's plant grow?
-  if (keep.length > 0) {
-    const week = previousWeekKey(now);
-    const plant = readPlant(f.plant);
-    if (plant?.week !== week) {
-      const active = members.filter((m) => keep.includes(m.name.split('/').pop()));
-      const saved = await call(`${squadUrl}/private/plant`, { headers: auth });
-      const lastCounts = saved.ok ? readCounts((await saved.json()).fields?.counts) : {};
-      const next = Date.parse(squad.createTime) >= weekEndMs(week)
-        ? { plant: { ...newPlant(), week }, counts: {} } // made after that week ended: starts as a seed
-        : judgePlant(plant ?? newPlant(), active.map((m) => memberWeek(m, week, lastCounts)), week);
-      // One write per document: join the plant into the clean-up's squad update if there is one.
-      const squadWrite = writes.find((w) => w.update?.name === squad.name);
-      if (squadWrite) {
-        squadWrite.update.fields.plant = plantValue(next.plant);
-        squadWrite.updateMask.fieldPaths.push('plant');
-      } else {
-        writes.push({ update: { name: squad.name, fields: { plant: plantValue(next.plant) } }, updateMask: { fieldPaths: ['plant'] } });
+/**
+ * Every squad's members (their numbers docs), keyed by the squad's resource name. One collection-group
+ * query in pages of 1000; if that query isn't available, one list per squad instead.
+ */
+async function allMembers(base, json, call, squads, auth) {
+  const out = new Map();
+  const add = (doc) => {
+    const squadName = doc.name.slice(0, doc.name.lastIndexOf('/members/'));
+    if (!out.has(squadName)) out.set(squadName, []);
+    out.get(squadName).push(doc);
+  };
+  let after = null;
+  for (;;) {
+    const query = {
+      structuredQuery: {
+        from: [{ collectionId: 'members', allDescendants: true }],
+        orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+        limit: 1000,
+        ...(after ? { startAt: { values: [{ referenceValue: after }], before: false } } : {}),
+      },
+    };
+    const r = await call(`${base}:runQuery`, { method: 'POST', headers: json, body: JSON.stringify(query) });
+    if (!r.ok) {
+      console.log('members query failed, listing each squad instead', r.status);
+      out.clear();
+      for (const squad of squads) {
+        const l = await call(`https://firestore.googleapis.com/v1/${squad.name}/members?pageSize=50`, { headers: auth });
+        if (l.ok) for (const doc of (await l.json()).documents ?? []) add(doc);
       }
-      writes.push({ update: { name: `${squad.name}/private/plant`, fields: { counts: countsValue(next.counts), week: { stringValue: week } } } });
-      result.plants = (result.plants ?? 0) + 1;
+      return out;
     }
+    const docs = (await r.json()).map((x) => x.document).filter(Boolean);
+    for (const doc of docs) if (doc.name.includes('/squads/')) add(doc);
+    if (docs.length < 1000) return out;
+    after = docs[docs.length - 1].name;
   }
-  if (writes.length === 0) return;
+}
 
-  const dbPath = squad.name.split('/documents/')[0];
-  const commit = await call(`https://firestore.googleapis.com/v1/${dbPath}/documents:commit`, {
-    method: 'POST',
-    headers: { ...auth, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ writes }),
-  });
-  if (!commit.ok) console.log('squad clean-up failed for', squad.name, commit.status, await commit.text());
+/** The saved counts of these plant docs (batches of 100). Missing docs are simply left out. */
+async function batchGetCounts(base, json, call, names) {
+  const out = new Map();
+  for (let i = 0; i < names.length; i += 100) {
+    const documents = names.slice(i, i + 100);
+    const r = await call(`${base}:batchGet`, { method: 'POST', headers: json, body: JSON.stringify({ documents }) });
+    if (!r.ok) continue; // no saved counts: the plant is judged on this week's numbers alone
+    for (const x of await r.json()) if (x.found) out.set(x.found.name, readCounts(x.found.fields?.counts));
+  }
+  return out;
+}
+
+/** Splits writes into commits of at most [max], keeping each squad's writes together. */
+function chunkWrites(writes, max) {
+  const squadOf = (w) => {
+    const name = w.delete ?? w.update?.name ?? '';
+    const m = name.match(/^(.*\/squads\/[^/]+)/);
+    return m ? m[1] : null; // an invite code: goes with the squad before it
+  };
+  let cur = [];
+  let curSquad = null;
+  const chunks = [];
+  for (const w of writes) {
+    const sq = squadOf(w) ?? curSquad;
+    if (cur.length >= max && sq !== curSquad) {
+      chunks.push(cur);
+      cur = [];
+    }
+    cur.push(w);
+    curSquad = sq;
+  }
+  if (cur.length) chunks.push(cur);
+  return chunks;
 }
 
 // ------------------------------------------------------------------ squad plant

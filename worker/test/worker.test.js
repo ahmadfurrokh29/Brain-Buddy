@@ -112,7 +112,8 @@ test('plant: a member\'s week comes from whichever slot holds it', () => {
   assert.equal(memberWeek(doc({ weekKey: str('2027-01-25'), weekWatched: int(5) }), '2027-02-08', {}).count, null);
 });
 
-test('nightly run: judges each squad once a week and saves the plant and its counts', async () => {
+// A fake Firestore for the nightly job: squads, their members, saved plant counts; records what's saved.
+async function nightly({ squads, members, counts = {}, queryFails = false, now }) {
   const keys = await crypto.subtle.generateKey(
     { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign']);
   const pkcs8 = Buffer.from(await crypto.subtle.exportKey('pkcs8', keys.privateKey)).toString('base64');
@@ -122,41 +123,114 @@ test('nightly run: judges each squad once a week and saves the plant and its cou
   };
   const before = globalThis.fetch;
   globalThis.fetch = async (url, opts) => (String(url).includes('oauth2') ? { ok: true, json: async () => ({ access_token: 't', expires_in: 3600 }) } : before(url, opts));
-  const now = Date.parse('2027-02-15T03:00:00Z'); // Monday night run: judges the week of 2027-02-08
-  const sq = 'projects/p/databases/(default)/documents/squads/s1';
-  const upd = '2027-02-14T10:00:00Z';
-  const member = (uid, week, prev) => ({
-    name: `${sq}/members/${uid}`, updateTime: upd,
-    fields: { weekKey: { stringValue: '2027-02-08' }, weekWatched: { integerValue: String(week) },
-      prevWeekKey: { stringValue: '2027-02-01' }, prevWeekWatched: { integerValue: String(prev) } },
-  });
-  const commits = [];
+  const saved = [];
   const http = async (url, init) => {
     url = String(url);
-    if (url.includes('/squads?')) {
-      return { ok: true, json: async () => ({ documents: [{ name: sq, createTime: '2027-01-01T00:00:00Z',
-        fields: { memberUids: { arrayValue: { values: [{ stringValue: 'a' }, { stringValue: 'b' }] } }, ownerUid: { stringValue: 'a' } } }] }) };
+    const body = init?.body ? JSON.parse(init.body) : null;
+    if (url.includes('/squads?')) return { ok: true, json: async () => ({ documents: squads }) };
+    if (url.endsWith(':runQuery')) {
+      if (queryFails) return { ok: false, status: 400, json: async () => ({}) };
+      const all = members.filter((m) => !body.structuredQuery.startAt || m.name > body.structuredQuery.startAt.values[0].referenceValue);
+      return { ok: true, json: async () => all.slice(0, 1000).map((document) => ({ document })) };
     }
-    if (url.endsWith('/members?pageSize=50')) return { ok: true, json: async () => ({ documents: [member('a', 100, 150), member('b', 300, 200)] }) };
-    if (url.endsWith('/private/plant')) return { ok: false, status: 404, json: async () => ({}) };
-    if (url.endsWith(':commit')) {
-      commits.push(JSON.parse(init.body));
-      return { ok: true, text: async () => '' };
+    if (url.includes('/members?pageSize=50')) {
+      const sq = url.replace('https://firestore.googleapis.com/v1/', '').replace('/members?pageSize=50', '');
+      return { ok: true, json: async () => ({ documents: members.filter((m) => m.name.startsWith(`${sq}/members/`)) }) };
+    }
+    if (url.endsWith(':batchGet')) {
+      return { ok: true, json: async () => body.documents.map((n) => (counts[n] ? { found: { name: n, fields: { counts: counts[n] } } } : { missing: n })) };
+    }
+    if (url.endsWith(':batchWrite')) {
+      saved.push(...body.writes);
+      return { ok: true, json: async () => ({ status: body.writes.map(() => ({})) }) };
     }
     throw new Error(`unexpected ${url}`);
   };
   try {
-    const r = await cleanUpSquads(env, http, now);
-    assert.equal(r.plants, 1);
-    assert.equal(commits.length, 1);
-    const [plantWrite, countsWrite] = commits[0].writes;
-    const f = plantWrite.update.fields.plant.mapValue.fields;
-    assert.deepEqual(plantWrite.updateMask.fieldPaths, ['plant']);
-    assert.equal(f.week.stringValue, '2027-02-08');
-    assert.equal(f.stage.integerValue, '1'); // a: 100 < 140 and fewer; b: more. 1 of 2 = half: grows
-    assert.equal(countsWrite.update.name, `${sq}/private/plant`);
-    assert.equal(countsWrite.update.fields.counts.mapValue.fields.b.integerValue, '300');
+    const result = await cleanUpSquads(env, http, now);
+    return { result, saved };
   } finally {
     globalThis.fetch = before;
   }
+}
+
+const SQ = (id) => `projects/p/databases/(default)/documents/squads/${id}`;
+const squadDoc = (id, uids, extra = {}) => ({
+  name: SQ(id), createTime: '2027-01-01T00:00:00Z',
+  fields: { memberUids: { arrayValue: { values: uids.map((u) => ({ stringValue: u })) } }, ownerUid: { stringValue: uids[0] }, code: { stringValue: `C${id}` }, ...extra },
+});
+const memberDoc = (id, uid, week, prev, updated = '2027-02-14T10:00:00Z') => ({
+  name: `${SQ(id)}/members/${uid}`, updateTime: updated,
+  fields: { weekKey: { stringValue: '2027-02-08' }, weekWatched: { integerValue: String(week) },
+    prevWeekKey: { stringValue: '2027-02-01' }, prevWeekWatched: { integerValue: String(prev) } },
+});
+const MONDAY_NIGHT = Date.parse('2027-02-15T03:00:00Z'); // judges the week of 2027-02-08
+
+test('nightly run: judges each squad once a week and saves the plant and its counts', async () => {
+  const { result, saved } = await nightly({
+    squads: [squadDoc('s1', ['a', 'b'])],
+    members: [memberDoc('s1', 'a', 100, 150), memberDoc('s1', 'b', 300, 200)],
+    now: MONDAY_NIGHT,
+  });
+  assert.equal(result.plants, 1);
+  const plantWrite = saved.find((w) => w.update?.name === SQ('s1'));
+  const f = plantWrite.update.fields.plant.mapValue.fields;
+  assert.deepEqual(plantWrite.updateMask.fieldPaths, ['plant']);
+  assert.equal(f.week.stringValue, '2027-02-08');
+  assert.equal(f.stage.integerValue, '1'); // a: 100 < 140 and fewer; b: more. 1 of 2 = half: grows
+  const countsWrite = saved.find((w) => w.update?.name === `${SQ('s1')}/private/plant`);
+  assert.equal(countsWrite.update.fields.counts.mapValue.fields.b.integerValue, '300');
+});
+
+test('nightly run: a plant judged this week is left alone', async () => {
+  const plant = { mapValue: { fields: { stage: { integerValue: '2' }, week: { stringValue: '2027-02-08' } } } };
+  const { result, saved } = await nightly({
+    squads: [squadDoc('s1', ['a'], { plant })],
+    members: [memberDoc('s1', 'a', 10, 20)],
+    now: MONDAY_NIGHT + 24 * 60 * 60 * 1000,
+  });
+  assert.equal(result.plants, 0);
+  assert.equal(saved.length, 0);
+});
+
+test('nightly run: inactive members leave, an empty squad is deleted with its code and counts', async () => {
+  const old = '2026-12-01T00:00:00Z';
+  const { result, saved } = await nightly({
+    squads: [squadDoc('s1', ['a', 'b']), squadDoc('s2', ['c'])],
+    members: [memberDoc('s1', 'a', 100, 150, old), memberDoc('s1', 'b', 50, 60), memberDoc('s2', 'c', 1, 1, old)],
+    now: MONDAY_NIGHT,
+  });
+  assert.equal(result.membersRemoved, 2);
+  assert.equal(result.squadsDeleted, 1);
+  const s1 = saved.find((w) => w.update?.name === SQ('s1'));
+  assert.deepEqual(s1.updateMask.fieldPaths, ['memberUids', 'ownerUid', 'plant']); // a was the owner: b takes over
+  assert.equal(s1.update.fields.ownerUid.stringValue, 'b');
+  assert.ok(saved.some((w) => w.delete === `${SQ('s1')}/members/a`));
+  for (const gone of [SQ('s2'), `${SQ('s2')}/members/c`, `${SQ('s2')}/private/plant`, 'projects/p/databases/(default)/documents/codes/Cs2']) {
+    assert.ok(saved.some((w) => w.delete === gone), gone);
+  }
+});
+
+test('nightly run: 600 squads stay far inside the free plan\'s request limit', async () => {
+  const squads = [], members = [];
+  for (let i = 0; i < 600; i++) {
+    const id = `s${String(i).padStart(4, '0')}`;
+    squads.push(squadDoc(id, ['a', 'b', 'c']));
+    for (const u of ['a', 'b', 'c']) members.push(memberDoc(id, u, 100, 120));
+  }
+  const { result, saved } = await nightly({ squads, members, now: MONDAY_NIGHT });
+  assert.equal(result.stoppedEarly, false);
+  assert.equal(result.plants, 600);
+  assert.ok(result.requests < 20, `used ${result.requests} requests`);
+  assert.equal(saved.filter((w) => w.update?.fields?.plant).length, 600);
+});
+
+test('nightly run: without the members query it still works, squad by squad', async () => {
+  const { result } = await nightly({
+    squads: [squadDoc('s1', ['a'])],
+    members: [memberDoc('s1', 'a', 10, 20)],
+    queryFails: true,
+    now: MONDAY_NIGHT,
+  });
+  assert.equal(result.plants, 1);
 });
