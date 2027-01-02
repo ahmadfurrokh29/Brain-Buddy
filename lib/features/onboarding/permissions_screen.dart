@@ -20,6 +20,10 @@ class _PermissionsScreenState extends ConsumerState<PermissionsScreen> with Widg
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // Apps are picked by now: a restart from here comes back to this step.
+    Future.microtask(() {
+      if (mounted && !ref.read(onboardingDoneProvider)) ref.read(onboardingDoneProvider.notifier).reached('/setup/permissions');
+    });
   }
 
   @override

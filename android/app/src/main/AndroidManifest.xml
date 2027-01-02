@@ -20,7 +20,9 @@
         android:allowBackup="false"
         android:usesCleartextTraffic="false"
         android:fullBackupContent="@xml/backup_rules"
-        android:dataExtractionRules="@xml/data_extraction_rules">
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:enableOnBackInvokedCallback="false">
+        <!-- Back arrives as a key press everywhere (also on Android 16), so a lock screen can catch it. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"

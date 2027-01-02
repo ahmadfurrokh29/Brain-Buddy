@@ -51,9 +51,14 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
       clearAppAfterLeaving(ref);
       return context.go(movedToRoute(movedTo));
     }
-    if (!ref.read(onboardingDoneProvider)) return context.go('/welcome');
-    // Signing in is required: someone who skipped it in an older version signs in before going on.
     final user = FirebaseAuth.instance.currentUser;
+    if (!ref.read(onboardingDoneProvider)) {
+      // Part way through setup (signed in, apps picked): carry on at the step they'd reached.
+      final step = ref.read(onboardingDoneProvider.notifier).reachedStep;
+      final signedIn = user != null && !user.isAnonymous;
+      return context.go(signedIn && step == '/setup/permissions' ? step! : '/welcome');
+    }
+    // Signing in is required: someone who skipped it in an older version signs in before going on.
     if (user == null || user.isAnonymous) return context.go('/setup/sign-in');
     // One phone at a time: if another phone holds the account, this one saves and leaves.
     final other = await ref.read(sessionRepoProvider).checkOnStart().catchError((_) => null);

@@ -74,7 +74,7 @@ class _SquadDetailScreenState extends ConsumerState<SquadDetailScreen> {
           : members.when(
         skipLoadingOnReload: true,
               loading: () => const SkeletonList(count: 4, cardHeight: 64),
-              error: (e, _) => Center(child: Text('$e')),
+              error: (e, _) => Center(child: Text(squadProblem(e))),
               data: (list) => _Board(squad: s, members: list, myUid: uid),
             ),
     );

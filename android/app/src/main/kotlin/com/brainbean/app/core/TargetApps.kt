@@ -24,6 +24,11 @@ data class TargetApp(
     val pageIds: List<String> = emptyList(),
     val listIds: List<String> = emptyList(),
     val showsText: Boolean = true,
+    /**
+     * The lock's \u2715 taps the app's own Home tab instead of pressing Back. YouTube: Back from Shorts doesn't
+     * always land on Home, and a second Back closes YouTube altogether.
+     */
+    val tapsHomeTab: Boolean = false,
 )
 
 object TargetApps {
@@ -44,6 +49,7 @@ object TargetApps {
             headerHints = listOf("Shorts"),
             // YouTube's Shorts list is not marked scrollable, so the current Short is found by id.
             pageIds = listOf("reel_player_page_container"),
+            tapsHomeTab = true,
         ),
         TargetApp(pkg = "com.zhiliaoapp.musically", name = "TikTok", wholeFeedIsReels = true),
         TargetApp(pkg = "com.ss.android.ugc.trill", name = "TikTok", wholeFeedIsReels = true),

@@ -23,14 +23,14 @@ class SquadsScreen extends ConsumerWidget {
       body: user.when(
         skipLoadingOnReload: true,
         loading: () => const SkeletonList(),
-        error: (e, _) => Center(child: Text('$e')),
+        error: (e, _) => Center(child: Text(squadProblem(e))),
         data: (u) {
           if (u == null) return const _SignIn();
           final profile = ref.watch(profileProvider);
           return profile.when(
         skipLoadingOnReload: true,
             loading: () => const SkeletonList(),
-            error: (e, _) => Center(child: Text('$e')),
+            error: (e, _) => Center(child: Text(squadProblem(e))),
             data: (p) => p == null ? const ProfileForm() : _SquadList(me: p),
           );
         },
@@ -120,7 +120,7 @@ class _ProfileFormState extends ConsumerState<ProfileForm> {
       ref.invalidate(profileProvider);
       widget.onSaved?.call();
     } catch (e) {
-      if (mounted) showSnack(context, 'Could not save: $e');
+      if (mounted) showSnack(context, squadProblem(e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -167,7 +167,7 @@ class _ProfileFormState extends ConsumerState<ProfileForm> {
     try {
       await ref.read(squadsRepoProvider).signOut();
     } catch (e) {
-      if (mounted) showSnack(context, 'Could not go back: $e');
+      if (mounted) showSnack(context, squadProblem(e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -225,7 +225,7 @@ class _SquadList extends ConsumerWidget {
       final s = await withSpinner(context, 'Creating squad…', () => ref.read(squadsRepoProvider).create(name, me, icon: icon));
       if (context.mounted) context.push('/squads/${s.id}');
     } catch (e) {
-      if (context.mounted) showSnack(context, '$e');
+      if (context.mounted) showSnack(context, squadProblem(e));
     }
   }
 
@@ -236,7 +236,7 @@ class _SquadList extends ConsumerWidget {
       final s = await withSpinner(context, 'Joining squad…', () => ref.read(squadsRepoProvider).join(code, me));
       if (context.mounted) context.push('/squads/${s.id}');
     } catch (e) {
-      if (context.mounted) showSnack(context, '$e');
+      if (context.mounted) showSnack(context, squadProblem(e));
     }
   }
 }

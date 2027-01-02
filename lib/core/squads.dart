@@ -499,6 +499,16 @@ class SquadsRepo {
   }
 }
 
+/// A plain message for a failed squad action, instead of Firebase's technical text.
+String squadProblem(Object e) {
+  if (e is SquadException) return e.message;
+  if (e is FirebaseException) {
+    if (e.code == 'unavailable') return 'No internet connection. Please try again.';
+    if (e.code == 'permission-denied') return "Squads couldn't save that right now. Please update Brain Bean or try again later.";
+  }
+  return 'Something went wrong. Please try again.';
+}
+
 class SquadException implements Exception {
   final String message;
   const SquadException(this.message);

@@ -8,6 +8,7 @@ import android.content.IntentFilter
 import android.os.Build
 import android.content.pm.ApplicationInfo
 import android.graphics.Rect
+import android.view.accessibility.AccessibilityNodeInfo
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -739,8 +740,18 @@ class ReelCounterService : AccessibilityService() {
     private fun closeReelsSection(pkg: String) {
         leftPkg = pkg
         leftAt = System.currentTimeMillis()
-        if (TargetApps.find(pkg)?.wholeFeedIsReels == true) {
+        val app = TargetApps.find(pkg)
+        if (app?.wholeFeedIsReels == true) {
             goHome()
+            return
+        }
+        if (app?.tapsHomeTab == true) {
+            // The lock goes at once; then the app's Home tab (or, without one, a single Back). Never a second
+            // Back: that closed YouTube. If the reels are somehow still there, the lock simply comes back.
+            leaveOnPurpose()
+            main.postDelayed({
+                safe("homeTab") { if (!tapHomeTab(pkg)) performGlobalAction(GLOBAL_ACTION_BACK) }
+            }, BACK_DELAY_MS)
             return
         }
         // Back has to reach the reel app, not the lock.
@@ -780,6 +791,55 @@ class ReelCounterService : AccessibilityService() {
                 }
             }
         }, CLOSE_CHECK_MS)
+    }
+
+    /**
+     * Taps [pkg]'s Home tab in its bottom bar: the tab named "Home", or else the first tab of YouTube's bottom
+     * bar (other languages). Returns false when there's no such tab on screen (a full-screen player).
+     */
+    private fun tapHomeTab(pkg: String): Boolean {
+        val root = rootInActiveWindow ?: return false
+        if (root.packageName?.toString() != pkg) return false
+        val bottom = resources.displayMetrics.heightPixels * 3 / 4
+        val r = Rect()
+        var named: AccessibilityNodeInfo? = null
+        var bar: AccessibilityNodeInfo? = null
+        val queue = ArrayDeque<AccessibilityNodeInfo>().apply { add(root) }
+        var seen = 0
+        while (queue.isNotEmpty() && seen++ < 600) {
+            val node = queue.removeFirst()
+            if (node.isVisibleToUser) {
+                node.getBoundsInScreen(r)
+                val label = (node.contentDescription ?: node.text)?.toString()?.trim()
+                if (named == null && r.top >= bottom && label.equals("Home", ignoreCase = true)) named = node
+                if (bar == null && node.viewIdResourceName?.endsWith(":id/pivot_bar") == true) bar = node
+            }
+            for (i in 0 until node.childCount) node.getChild(i)?.let { queue.add(it) }
+        }
+        val target = named ?: bar?.let { firstTab(it) } ?: return false
+        var clickable: AccessibilityNodeInfo? = target
+        while (clickable != null && !clickable.isClickable) clickable = clickable.parent
+        val tapped = clickable?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+        log("home tab ${if (tapped) "tapped" else "not tappable"}")
+        return tapped
+    }
+
+    /** The leftmost visible clickable item inside YouTube's bottom bar. */
+    private fun firstTab(bar: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        val r = Rect()
+        var best: AccessibilityNodeInfo? = null
+        var bestLeft = Int.MAX_VALUE
+        val queue = ArrayDeque<AccessibilityNodeInfo>().apply { add(bar) }
+        while (queue.isNotEmpty()) {
+            val node = queue.removeFirst()
+            if (node !== bar && node.isClickable && node.isVisibleToUser) {
+                node.getBoundsInScreen(r)
+                if (r.left < bestLeft) { bestLeft = r.left; best = node }
+                continue
+            }
+            for (i in 0 until node.childCount) node.getChild(i)?.let { queue.add(it) }
+        }
+        return best
     }
 
     /** Whether [pkg]'s reels screen is in front (behind our lock). */
@@ -1133,10 +1193,20 @@ class ReelCounterService : AccessibilityService() {
         if (askedAt == 0L) return@safe
         prefs.edit().remove(RETURN_AT).apply()
         if (System.currentTimeMillis() - askedAt !in 0..RETURN_WINDOW_MS) return@safe
+        openAppAgain(RETURN_TRIES)
+    }
+
+    /**
+     * Brings Brain Bean to the front, and checks a moment later that it got there: Settings may still be closing
+     * its "Allow" pop-up and cover it again (seen on Samsung phones). Tries again up to [tries] times.
+     */
+    private fun openAppAgain(tries: Int) {
+        if (com.brainbean.app.MainActivity.inFront) return
         startActivity(
             Intent(this, com.brainbean.app.MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
         )
+        if (tries > 1) main.postDelayed({ safe("backToApp") { openAppAgain(tries - 1) } }, RETURN_RETRY_MS)
     }
 
     /** The user left the reels (Home, "Close app", screen off): don't re-enter that app while it closes. */
@@ -1270,6 +1340,8 @@ class ReelCounterService : AccessibilityService() {
         private const val RETURN_AT = "askedAt"
         /** How long after opening Settings switching the counter on still brings Brain Bean back. */
         private const val RETURN_WINDOW_MS = 10 * 60 * 1000L
+        private const val RETURN_TRIES = 4
+        private const val RETURN_RETRY_MS = 700L
 
         /** Brain Bean just opened the accessibility page: once the counter is on, come back to the app. */
         fun returnToAppWhenOn(ctx: Context) {

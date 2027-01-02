@@ -13,6 +13,16 @@ class MainActivity : FlutterActivity() {
         super.onCreate(savedInstanceState)
     }
 
+    override fun onResume() {
+        super.onResume()
+        inFront = true
+    }
+
+    override fun onPause() {
+        inFront = false
+        super.onPause()
+    }
+
     /** A lock screen's "Play Scroll Stopper instead" while Brain Bean was already open. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -36,6 +46,9 @@ class MainActivity : FlutterActivity() {
 
         /** A screen to open, asked for from outside the app (Flutter collects it with "takeRoute"). */
         @Volatile var pendingRoute: String? = null
+
+        /** Whether Brain Bean's screen is the one in front right now. */
+        @Volatile var inFront = false
 
         const val EXTRA_ROUTE = "route"
     }

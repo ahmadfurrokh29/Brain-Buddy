@@ -269,7 +269,41 @@ class Overlays(private val ctx: Context) {
         val now = System.currentTimeMillis()
         if (gentleReadyAt == 0L || now - gentleReadyAt > GENTLE_FORGET_MS) gentleReadyAt = now + GENTLE_BREATH_MS
         val wait = gentleReadyAt - now
-        if (wait <= 0) actions.visibility = View.VISIBLE else revealLater(actions, wait)
+        if (wait <= 0) actions.visibility = View.VISIBLE else revealAfterSkeleton(parts.root, actions, wait)
+    }
+
+    /** The pulse of the pale placeholders shown instead of the buttons during the breath. */
+    private var skeletonPulse: ValueAnimator? = null
+
+    /**
+     * During the breath the buttons show as pale green placeholders of the same size, gently pulsing, so it's
+     * clear they're coming. After [delayMs] they turn into the real buttons. Nothing can be tapped before that.
+     */
+    private fun revealAfterSkeleton(root: View, actions: LinearLayout, delayMs: Long) {
+        val buttons = (0 until actions.childCount).map { actions.getChildAt(it) }
+        for (b in buttons) {
+            b.foreground = pill(SKELETON) // covers the label, emoji included
+            b.isEnabled = false
+        }
+        actions.visibility = View.VISIBLE
+        skeletonPulse?.cancel()
+        skeletonPulse = ObjectAnimator.ofFloat(actions, View.ALPHA, 1f, 0.45f).apply {
+            duration = 900
+            repeatCount = ValueAnimator.INFINITE
+            repeatMode = ValueAnimator.REVERSE
+            start()
+        }
+        main.postDelayed({
+            if (lock !== root) return@postDelayed
+            skeletonPulse?.cancel()
+            skeletonPulse = null
+            for (b in buttons) {
+                b.foreground = null
+                b.isEnabled = true
+            }
+            actions.alpha = 0f
+            actions.animate().alpha(1f).start()
+        }, delayMs)
     }
 
     /** When the current Gentle lock's buttons appear (0 = no Gentle lock started). */
@@ -365,6 +399,8 @@ class Overlays(private val ctx: Context) {
     fun hideLock() {
         breathing?.cancel()
         breathing = null
+        skeletonPulse?.cancel()
+        skeletonPulse = null
         unregisterBack()
         lock?.let { remove(it) }
         lock = null
@@ -531,15 +567,24 @@ class Overlays(private val ctx: Context) {
         }
         scroller.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         // The \u2715 shows on reel locks (see lockAway), not on the Settings notice.
-        val close = text("\u2715", 22f, color = GREY).apply {
+        // A white circle, so the \u2715 stands out on the mint background.
+        val close = text("\u2715", 20f, bold = true, color = INK).apply {
             contentDescription = "Close"
-            setPadding(dp(14), dp(10), dp(14), dp(10))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.WHITE)
+                setStroke(dp(1), SKELETON)
+            }
+            elevation = dp(3).toFloat()
             visibility = View.GONE
             defaultFocusHighlightEnabled = false
         }
         val frame = LockFrame().apply { defaultFocusHighlightEnabled = false }
         frame.addView(scroller, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        frame.addView(close, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END))
+        frame.addView(close, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP or Gravity.END).apply {
+            topMargin = dp(14)
+            marginEnd = dp(14)
+        })
         return LockParts(frame, actions, brain, messageView, breath, close)
     }
 
@@ -568,10 +613,6 @@ class Overlays(private val ctx: Context) {
     private fun limitMessage(watched: Int, budget: Int, appName: String?) =
         if (appName == null) "You've watched $watched reels today. Your goal was $budget."
         else "You've watched $watched reels on $appName today. Your $appName limit was $budget."
-
-    private fun revealLater(view: View, delayMs: Long) {
-        main.postDelayed({ view.visibility = View.VISIBLE; view.alpha = 0f; view.animate().alpha(1f).start() }, delayMs)
-    }
 
     // ---------------------------------------------------------------- intent pause
 
@@ -685,6 +726,8 @@ class Overlays(private val ctx: Context) {
         val MINT = Color.parseColor("#2EC4A6")
         val MINT_LIGHT = Color.parseColor("#E3F8F3")
         val MINT_DARK = Color.parseColor("#1E9E85")
+        /** Pale green for the button placeholders (and the \u2715's ring): visible on the mint background. */
+        val SKELETON = Color.parseColor("#BDEBDF")
         val CORAL = Color.parseColor("#FF6B6B")
         val INK = Color.parseColor("#1B2430")
         val GREY = Color.parseColor("#5B6573")

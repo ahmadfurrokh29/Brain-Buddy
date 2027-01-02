@@ -144,17 +144,26 @@ final themeModeProvider = NotifierProvider<ThemeModeNotifier, ThemeMode>(ThemeMo
 
 class OnboardingNotifier extends Notifier<bool> {
   static const _key = 'onboardingDone';
+  static const _stepKey = 'setupStep';
 
   @override
   bool build() => ref.watch(prefsProvider).getBool(_key) ?? false;
 
+  /// The setup step the user had reached, e.g. '/setup/permissions', so a restart (Android may close
+  /// Brain Bean while Settings is open) picks up there instead of at the welcome screen.
+  String? get reachedStep => ref.read(prefsProvider).getString(_stepKey);
+
+  void reached(String step) => ref.read(prefsProvider).setString(_stepKey, step);
+
   void complete() {
     ref.read(prefsProvider).setBool(_key, true);
+    ref.read(prefsProvider).remove(_stepKey);
     state = true;
   }
 
   void reset() {
     ref.read(prefsProvider).remove(_key);
+    ref.read(prefsProvider).remove(_stepKey);
     state = false;
   }
 }
